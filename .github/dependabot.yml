@@ -46,11 +46,12 @@ updates:
     commit-message:
       prefix: "chore"
       include: "scope"
-    # One weekly PR per ecosystem for minor/patch bumps; majors still come one by one.
+    # Patch bumps only: Dependabot calls 0.x -> 0.(x+1) "minor", but for a 0.x crate
+    # that is a breaking release (rand 0.8 -> 0.10), so minors stay one PR each.
     groups:
-      minor-and-patch:
+      patch:
         patterns: ["*"]
-        update-types: ["minor", "patch"]
+        update-types: ["patch"]
 
   - package-ecosystem: docker
     directory: /apps/api
