@@ -1,0 +1,51 @@
+{
+  "name": "@checkrail-ai/api",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "description": "Control plane API: Better Auth (org + SSO), Teams, device PKCE, bundle review workflow",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "prisma migrate deploy && exec tsx src/index.ts",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:deploy": "prisma migrate deploy",
+    "auth:generate": "npx auth@1.7.14 generate --config src/auth.ts",
+    "test": "node --import tsx --test --test-timeout=30000 --test-force-exit test/*.test.ts && node --import tsx --test --test-timeout=30000 --test-force-exit test/serial/*.test.ts",
+    "retention:purge": "tsx scripts/purge-invocation-events.ts",
+    "seed:skill-pack": "tsx scripts/seed-skill-pack.ts"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1079.0",
+    "@aws-sdk/s3-request-presigner": "^3.1079.0",
+    "@better-auth/core": "~1.7.14",
+    "@better-auth/sso": "~1.7.30",
+    "@hono/node-server": "^2.1.11",
+    "@modelcontextprotocol/server": "^2.0.0",
+    "@prisma/adapter-pg": "^7.10.0",
+    "@prisma/client": "^7.10.0",
+    "@checkrail-ai/adapters-shared": "*",
+    "@checkrail-ai/credential-broker": "*",
+    "@checkrail-ai/inventory-schema": "*",
+    "@checkrail-ai/manifest-schema": "*",
+    "@checkrail-ai/mcp-governance": "*",
+    "better-auth": "~1.7.29",
+    "dotenv": "^16.5.0",
+    "hono": "^4.13.19",
+    "jose": "6.3.1",
+    "nodemailer": "^10.6.6",
+    "pg": "^8.16.0",
+    "stripe": "^23.3.0",
+    "yaml": "^2.9.1",
+    "yauzl": "^3.4.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "^2.0.0",
+    "@types/nodemailer": "^8.0.2",
+    "@types/pg": "^8.15.0",
+    "@types/yauzl": "^3.4.0",
+    "prisma": "^7.10.0"
+  }
+}

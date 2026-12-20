@@ -1,0 +1,15 @@
+{
+  "name": "@checkrail-ai/adapters-shared",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Shared types, paths, proxy URL helpers, and WritePlan for platform adapters",
+  "exports": {
+    ".": "./src/index.ts",
+    "./test/helpers.js": "./test/helpers.ts"
+  },
+  "dependencies": {
+    "@checkrail-ai/manifest-schema": "0.1.0"
+  }
+}

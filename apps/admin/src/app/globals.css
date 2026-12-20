@@ -1,0 +1,243 @@
+@import 'tailwindcss';
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "./design.css";
+
+@custom-variant dark (&:is(.dark *));
+
+body {
+  font-family:
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+}
+
+@theme inline {
+  --font-heading:
+    var(--font-sans);
+  --font-sans:
+    var(--font-sans);
+  /* IBM Plex Mono for identifiers only: server slugs, tool names, client ids, URLs. */
+  --font-mono: var(--font-plex-mono), ui-monospace, Menlo, monospace;
+  --color-sidebar-ring:
+    var(--sidebar-ring);
+  --color-sidebar-border:
+    var(--sidebar-border);
+  --color-sidebar-accent-foreground:
+    var(--sidebar-accent-foreground);
+  --color-sidebar-accent:
+    var(--sidebar-accent);
+  --color-sidebar-primary-foreground:
+    var(--sidebar-primary-foreground);
+  --color-sidebar-primary:
+    var(--sidebar-primary);
+  --color-sidebar-foreground:
+    var(--sidebar-foreground);
+  --color-sidebar:
+    var(--sidebar);
+  --color-chart-5:
+    var(--chart-5);
+  --color-chart-4:
+    var(--chart-4);
+  --color-chart-3:
+    var(--chart-3);
+  --color-chart-2:
+    var(--chart-2);
+  --color-chart-1:
+    var(--chart-1);
+  --color-ring:
+    var(--ring);
+  --color-input:
+    var(--input);
+  --color-border:
+    var(--border);
+  --color-destructive:
+    var(--destructive);
+  --color-success:
+    var(--success);
+  --color-allowed: var(--allowed);
+  --color-allowed-soft: var(--allowed-soft);
+  --color-allowed-line: var(--allowed-line);
+  --color-credential: var(--credential);
+  --color-credential-soft: var(--credential-soft);
+  --color-credential-line: var(--credential-line);
+  --color-denied: var(--denied);
+  --color-denied-soft: var(--denied-soft);
+  --color-denied-line: var(--denied-line);
+  --color-warning:
+    var(--warning);
+  --color-accent-foreground:
+    var(--accent-foreground);
+  --color-accent:
+    var(--accent);
+  --color-muted-foreground:
+    var(--muted-foreground);
+  --color-muted:
+    var(--muted);
+  --color-secondary-foreground:
+    var(--secondary-foreground);
+  --color-secondary:
+    var(--secondary);
+  --color-primary-foreground:
+    var(--primary-foreground);
+  --color-primary:
+    var(--primary);
+  --color-popover-foreground:
+    var(--popover-foreground);
+  --color-popover:
+    var(--popover);
+  --color-card-foreground:
+    var(--card-foreground);
+  --color-card:
+    var(--card);
+  --color-foreground:
+    var(--foreground);
+  --color-background:
+    var(--background);
+  --radius-sm:
+    calc(var(--radius) * 0.6);
+  --radius-md:
+    calc(var(--radius) * 0.8);
+  --radius-lg:
+    var(--radius);
+  --radius-xl:
+    calc(var(--radius) * 1.4);
+  --radius-2xl:
+    calc(var(--radius) * 1.8);
+  --radius-3xl:
+    calc(var(--radius) * 2.2);
+  --radius-4xl:
+    calc(var(--radius) * 2.6);
+}
+
+:root {
+  /* Agent Identity palette: teal = allowed, amber = credentials, red = denied.
+     Every text pair is >= 4.5:1; status colours always ship with a label or icon. */
+  --background: #f5f7f6;
+  --foreground: #0e1917;
+  --card: #ffffff;
+  --card-foreground: #0e1917;
+  --popover: #ffffff;
+  --popover-foreground: #0e1917;
+  --primary: #0f766e;
+  --primary-foreground: #ffffff;
+  --allowed: #0f766e;
+  --allowed-soft: #e0f2ef;
+  --allowed-line: #9fd6cd;
+  --credential: #8a5a00;
+  --credential-soft: #fbf0d9;
+  --credential-line: #e0bd72;
+  --denied: #b42318;
+  --denied-soft: #fdeae7;
+  --denied-line: #f0b0a8;
+  --credential-on: #ffffff;
+  --raise: #e4ecea;
+  --core: #f0faf8;
+  --success: var(--allowed);
+  --warning: var(--credential);
+  --secondary: #eef3f2;
+  --secondary-foreground: #0e1917;
+  --muted: #eef3f2;
+  --muted-foreground: #4c5c59;
+  --accent: #e0f2ef;
+  --accent-foreground: #0f766e;
+  --destructive: var(--denied);
+  --border: #d7e0de;
+  --input: #b8c6c3;
+  --ring: #0f766e;
+  --chart-1: #0f766e;
+  --chart-2: #0284c7;
+  --chart-3: #4f46e5;
+  --chart-4: #7c3aed;
+  --chart-5: #db2777;
+  --radius: 0.625rem;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #0e1917;
+  --sidebar-primary: #0f766e;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e0f2ef;
+  --sidebar-accent-foreground: #0e1917;
+  --sidebar-border: #d7e0de;
+  --sidebar-ring: #0f766e;
+}
+
+.dark {
+  --background: #0b1113;
+  --foreground: #e6eeec;
+  --card: #111a1d;
+  --card-foreground: #e6eeec;
+  --popover: #111a1d;
+  --popover-foreground: #e6eeec;
+  --primary: #2dd4bf;
+  --primary-foreground: #03201c;
+  --allowed: #5eead4;
+  --allowed-soft: #0d2a27;
+  --allowed-line: #1d6b60;
+  --credential: #f2b441;
+  --credential-soft: #2a210e;
+  --credential-line: #7a5b1a;
+  --denied: #f87171;
+  --denied-soft: #2b1516;
+  --denied-line: #7f2d2d;
+  --credential-on: #1e1503;
+  --raise: #1c2b30;
+  --core: #0c201e;
+  --secondary: #162226;
+  --secondary-foreground: #e6eeec;
+  --muted: #162226;
+  --muted-foreground: #9fb0ad;
+  --accent: #0d2a27;
+  --accent-foreground: #5eead4;
+  --border: #223237;
+  --input: #33474d;
+  --ring: #2dd4bf;
+  --chart-1: #2dd4bf;
+  --chart-2: #38bdf8;
+  --chart-3: #818cf8;
+  --chart-4: #c084fc;
+  --chart-5: #f472b6;
+  --sidebar: #111a1d;
+  --sidebar-foreground: #e6eeec;
+  --sidebar-primary: #2dd4bf;
+  --sidebar-primary-foreground: #03201c;
+  --sidebar-accent: #0d2a27;
+  --sidebar-accent-foreground: #e6eeec;
+  --sidebar-border: #223237;
+  --sidebar-ring: #2dd4bf;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  html {
+    @apply font-sans;
+  }
+}
+
+/* ponytail: override legacy hardcoded light-mode tailwind utility classes for the .dark theme */
+.dark .bg-white {
+  background-color: var(--card) !important;
+}
+.dark .bg-zinc-50 {
+  background-color: var(--secondary) !important;
+}
+.dark .border-zinc-200 {
+  border-color: var(--border) !important;
+}
+.dark .text-zinc-400,
+.dark .text-zinc-500,
+.dark .text-zinc-600 {
+  color: var(--muted-foreground) !important;
+}
+.dark .text-zinc-700,
+.dark .text-zinc-800,
+.dark .text-zinc-900 {
+  color: var(--foreground) !important;
+}

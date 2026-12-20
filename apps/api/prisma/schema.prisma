@@ -1,0 +1,1159 @@
+datasource db {
+  provider = "postgresql"
+}
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated"
+}
+
+model User {
+  id               String            @id
+  name             String
+  email            String
+  emailVerified    Boolean           @default(false)
+  image            String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  sessions         Session[]
+  accounts         Account[]
+  teammembers      TeamMember[]
+  members          Member[]
+  invitations      Invitation[]
+  ssoproviders     SsoProvider[]
+  platformOperator PlatformOperator?
+
+  @@unique([email])
+  @@map("user")
+}
+
+model Session {
+  id                   String   @id
+  expiresAt            DateTime
+  token                String
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+  ipAddress            String?
+  userAgent            String?
+  userId               String
+  user                 User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activeOrganizationId String?
+  activeTeamId         String?
+
+  @@unique([token])
+  @@index([userId])
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+  @@map("account")
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("verification")
+}
+
+model Organization {
+  id                    String                 @id
+  name                  String
+  slug                  String
+  logo                  String?
+  createdAt             DateTime
+  metadata              String?
+  teams                 Team[]
+  members               Member[]
+  invitations           Invitation[]
+  settings              OrganizationSettings?
+  domains               OrganizationDomain[]
+  mcpClientGrants       McpClientGrant[]
+  mcpAuthorizationCodes McpAuthorizationCode[]
+  aiUsageEvents         AiUsageEvent[]
+
+  @@unique([slug])
+  @@map("organization")
+}
+
+model Team {
+  id             String       @id
+  name           String
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdAt      DateTime
+  updatedAt      DateTime?    @updatedAt
+  teammembers    TeamMember[]
+  // Better Auth 1.7 team seat counter. ponytail: our own teamMember writes (routes/teams.ts,
+  // routes/me.ts, seed-checkrail-admins.ts) bypass it, so it is only right if every add/remove
+  // goes through auth.api. Nothing reads it while `teams.maximumMembersPerTeam` is unset.
+  memberCount    Int          @default(0)
+
+  @@index([organizationId])
+  @@map("team")
+}
+
+model TeamMember {
+  id        String    @id
+  teamId    String
+  team      Team      @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime?
+  // Better Auth 1.7: hash of (teamId, userId). Null on rows it did not write; it falls back to the pair.
+  membershipKey String? @unique
+
+  @@index([teamId])
+  @@index([userId])
+  @@map("teamMember")
+}
+
+model Member {
+  id                    String                 @id
+  organizationId        String
+  organization          Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId                String
+  user                  User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role                  String                 @default("member")
+  createdAt             DateTime
+  // App-managed: set false to revoke device refresh + API access (offboarding)
+  active                Boolean                @default(true)
+  mcpClientGrants       McpClientGrant[]
+  mcpAuthorizationCodes McpAuthorizationCode[]
+  aiUsageEvents         AiUsageEvent[]
+  apiKeys               MemberApiKey[]
+
+  @@index([organizationId])
+  @@index([userId])
+  @@map("member")
+}
+
+model Invitation {
+  id             String       @id
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  email          String
+  role           String?
+  teamId         String?
+  status         String       @default("pending")
+  expiresAt      DateTime
+  createdAt      DateTime     @default(now())
+  inviterId      String
+  user           User         @relation(fields: [inviterId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@index([email])
+  @@map("invitation")
+}
+
+model SsoProvider {
+  id             String  @id
+  issuer         String
+  oidcConfig     String?
+  samlConfig     String?
+  userId         String?
+  user           User?   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  providerId     String
+  organizationId String?
+  domain         String
+  domainVerified Boolean?
+
+  @@unique([providerId])
+  @@map("ssoProvider")
+}
+
+// ---------------------------------------------------------------------------
+// Application tables (task 02). String FKs into Better Auth tables on purpose:
+// keeps `@better-auth/cli generate` re-runs from clobbering relation fields.
+// ---------------------------------------------------------------------------
+
+enum ProductRole {
+  editor
+  security
+  admin
+}
+
+enum ProxyMode {
+  cloud_gateway
+  local_proxy
+}
+
+enum ArtifactStatus {
+  draft
+  pending_security
+  approved
+  rejected
+  published
+}
+
+enum ReviewStatus {
+  pending
+  approved
+  rejected
+}
+
+enum SyncTargetType {
+  team
+  all_members
+  manual_cohort
+}
+
+enum OrgCommercialStatus {
+  trial
+  active
+  grace
+  suspended
+  churned
+}
+
+enum DeploymentMode {
+  cloud
+  self_hosted
+}
+
+enum PlanTier {
+  trial
+  starter
+  pro // unused: no org has it and the code no longer offers it; Postgres keeps the value (expand-only)
+  enterprise
+  free
+  team
+  business
+}
+
+enum AuditActorType {
+  member
+  operator
+  /// An Agent Client acting for a member via the CheckRail MCP Server (ADR-0014).
+  agent
+  /// CheckRail itself (e.g. org-creation seeding).
+  system
+}
+
+/// Which protected resource an MCP OAuth grant is for (ADR-0011 vs ADR-0014).
+enum McpResourceKind {
+  device_loopback
+  control_plane
+  /// Org endpoint on the gateway (ADR-0019): {GATEWAY_URL}/org/{slug}/mcp[/{serverId}]
+  gateway
+}
+
+model OrganizationCommercial {
+  organizationId       String              @id
+  status               OrgCommercialStatus @default(trial)
+  deploymentMode       DeploymentMode      @default(cloud)
+  planTier             PlanTier            @default(trial)
+  seatLimit            Int                 @default(10)
+  trialEndsAt          DateTime?
+  graceEndsAt          DateTime?
+  stripeCustomerId     String?             @unique
+  stripeSubscriptionId String?             @unique
+  /// Unused since self-hosted licenses were removed (ADR-0026); self-hosted boot still clears it. Drop in a later release (expand-only).
+  licenseExpiresAt     DateTime?
+  selfHostedInstallId  String?             @unique
+  /// CheckRail Agent tier (Devices, Bundles, Skill packs, Assignments). Default on so existing orgs keep it.
+  checkrailAgent       Boolean             @default(true) @map("semantikAgent") // column keeps its pre-rename name: migrations are expand-only
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+
+  @@map("organizationCommercial")
+}
+
+model PlatformOperator {
+  userId    String   @id
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  source    String
+  grantedAt DateTime @default(now())
+
+  @@map("platformOperator")
+}
+
+/// One-way latch set when initial platform operator bootstrap completes.
+/// Survives operator removal so /v1/bootstrap/* can never reopen once used.
+model PlatformBootstrapState {
+  id                   String   @id @default("singleton")
+  bootstrappedByUserId String
+  bootstrappedAt       DateTime @default(now())
+
+  @@map("platformBootstrapState")
+}
+
+/// Unused since self-hosted licenses were removed (ADR-0026). Drop in a later release (expand-only).
+model LicenseHeartbeat {
+  id             String   @id @default(cuid())
+  organizationId String
+  installId      String
+  activeSeats    Int
+  activeDevices  Int
+  agentVersion   String?
+  reportedAt     DateTime @default(now())
+
+  @@index([organizationId, reportedAt])
+  @@map("licenseHeartbeat")
+}
+
+model OrganizationSettings {
+  organizationId              String       @id
+  organization                Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  proxyMode                   ProxyMode    @default(cloud_gateway)
+  telemetryRetentionDays      Int          @default(90)
+  pollIntervalMinutes         Int          @default(10)
+  mcpOfflineGraceHours        Int          @default(24)
+  privacyPolicyUrl            String?
+  // AI Assist (ADR-0030: TypeSafe Jev only) — kill switch, budget
+  aiEnabled                   Boolean      @default(false)
+  // Unused since ADR-0030 (BYO keys and generative providers removed); kept for expand-only migrations.
+  aiCredentialSource          String       @default("vendor")
+  aiProvider                  String?
+  aiKeyCiphertext             Bytes?
+  aiKeyFingerprint            String?
+  aiModel                     String?
+  aiMonthlyBudgetUsd          Decimal? // null = DEFAULT_AI_BUDGET_USD; hard stop on cloud when exceeded
+  aiFeatureFlags              Json         @default("{}") // per-feature opt-out
+  /// ADR-0019 §4: only allowlisted Agent Clients may act for Members. Off = allow all
+  /// (orgs that predate the allowlist); new orgs start on with the built-in and known hosted clients.
+  agentClientAllowlistEnabled Boolean      @default(false)
+  /// Set once the one-time connector backfill (ADR-0022 §6) ran for this org.
+  /// Orgs created after it shipped start stamped: they have nothing to backfill.
+  connectorsBackfilledAt      DateTime?    @default(now())
+  /// ADR-0025: Members may create API keys for the Org endpoint. Off by default;
+  /// turning it off revokes every key.
+  memberApiKeysEnabled        Boolean      @default(false)
+  /// Longest expiry a Member may pick, in days. Null = no cap, so "never expires" is allowed.
+  memberApiKeyMaxDays         Int?         @default(90)
+  /// Company domain named at sign-up. Reserves nothing until verified by DNS TXT;
+  /// an unverified claim is released when the trial period has passed.
+  domain                      String?
+  /// The value of the `_checkrail-verify.{domain}` TXT record that proves the claim.
+  domainToken                 String?
+  /// Set when the claim is verified: one org per verified domain.
+  verifiedDomain              String?      @unique
+  /// Anyone who signs in at a verified domain joins as a Member (ADR-0029); Google accounts only when the Workspace manages them.
+  autoJoin                    Boolean      @default(false)
+  createdAt                   DateTime     @default(now())
+  updatedAt                   DateTime     @updatedAt
+
+  @@map("organizationSettings")
+}
+
+/// Company domains claimed or verified by an organization.
+/// An org can add and verify multiple domains; an unverified claim reserves nothing
+/// and expires after the trial window, while a verified domain has a single owner.
+model OrganizationDomain {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  domain         String
+  /// The value of the `_checkrail-verify.{domain}` TXT record that proves the claim.
+  token          String
+  /// Set to `domain` once verified by DNS TXT (unique across all orgs); null while unverified.
+  verifiedDomain String?      @unique
+  verifiedAt     DateTime?
+  createdAt      DateTime     @default(now())
+
+  @@unique([organizationId, domain])
+  @@index([organizationId])
+  @@map("organizationDomain")
+}
+
+// Metadata-only AI inference ledger (no prompt/completion bodies). ADR-0030.
+model AiUsageEvent {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  memberId       String?
+  member         Member?      @relation(fields: [memberId], references: [id], onDelete: SetNull)
+  feature        String
+  promptTemplate String
+  promptVersion  String
+  provider       String
+  model          String
+  inputTokens    Int          @default(0)
+  outputTokens   Int          @default(0)
+  costMicros     Int          @default(0)
+  // ok | disabled | budget_exceeded | provider_error | redacted | rate_limited
+  status         String
+  durationMs     Int          @default(0)
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId, createdAt])
+  @@index([organizationId, feature, createdAt])
+  @@map("aiUsageEvent")
+}
+
+model ProductRoleAssignment {
+  id             String      @id @default(cuid())
+  organizationId String
+  memberId       String
+  role           ProductRole
+  createdAt      DateTime    @default(now())
+
+  @@unique([memberId, role])
+  @@index([organizationId])
+  @@map("productRoleAssignment")
+}
+
+model Device {
+  id                    String                 @id @default(cuid())
+  organizationId        String
+  memberId              String
+  hostname              String
+  os                    String
+  agentVersion          String
+  lastSeenAt            DateTime?
+  consentAt             DateTime?
+  consentVersion        String?
+  revokedAt             DateTime?
+  createdAt             DateTime               @default(now())
+  mcpClientGrants       McpClientGrant[]
+  mcpAuthorizationCodes McpAuthorizationCode[]
+
+  @@index([organizationId])
+  @@index([memberId])
+  @@map("device")
+}
+
+// Short-lived authorization code for the desktop PKCE flow.
+model DeviceAuthCode {
+  id                  String    @id @default(cuid())
+  code                String    @unique
+  codeChallenge       String
+  codeChallengeMethod String    @default("S256")
+  redirectUri         String
+  organizationId      String
+  memberId            String
+  userId              String
+  expiresAt           DateTime
+  usedAt              DateTime?
+  createdAt           DateTime  @default(now())
+
+  @@map("deviceAuthCode")
+}
+
+// Rotating refresh-token chain for a desktop agent. Access tokens are JWTs
+// referencing this row; revoking the row kills the chain.
+model DeviceToken {
+  id             String    @id @default(cuid())
+  organizationId String
+  memberId       String
+  deviceId       String?
+  tokenHash      String    @unique
+  expiresAt      DateTime
+  revokedAt      DateTime?
+  rotatedFromId  String?
+  createdAt      DateTime  @default(now())
+
+  @@index([memberId])
+  @@map("deviceToken")
+}
+
+/// A Member's API key for the Org endpoint (ADR-0025), for AI tools without MCP OAuth.
+/// Only the sha256 of the key is stored; the value is shown once at creation.
+model MemberApiKey {
+  id                String    @id @default(cuid())
+  organizationId    String
+  memberId          String
+  member            Member    @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  /// Member-entered label (usually the AI tool's name). Plain text, never a secret.
+  name              String
+  /// First characters of the key (`smk_ab12cd34`) so Members and admins can recognise it.
+  prefix            String
+  keyHash           String    @unique
+  /// Null = never expires (only when the org sets no cap).
+  expiresAt         DateTime?
+  lastUsedAt        DateTime?
+  revokedAt         DateTime?
+  revokedByMemberId String?
+  createdAt         DateTime  @default(now())
+
+  @@index([organizationId, revokedAt])
+  @@index([memberId, revokedAt])
+  @@map("memberApiKey")
+}
+
+// Public native MCP OAuth clients. The six built-ins are materialized lazily;
+// RFC 7591 registrations use generated client IDs and exact redirect URIs.
+model McpOAuthClient {
+  id                      String                 @id @default(cuid())
+  clientId                String                 @unique
+  clientName              String?
+  applicationType         String                 @default("native")
+  tokenEndpointAuthMethod String                 @default("none")
+  redirectUris            Json
+  dynamicallyRegistered   Boolean                @default(false)
+  /// sha256 of the client secret for confidential clients; null for public (PKCE-only) clients.
+  clientSecretHash        String?
+  /// Set for admin-registered clients (ADR-0019 §1): usable only by that org's Members.
+  organizationId          String?
+  createdAt               DateTime               @default(now())
+  updatedAt               DateTime               @updatedAt
+  grants                  McpClientGrant[]
+  authorizationCodes      McpAuthorizationCode[]
+
+  @@index([dynamicallyRegistered])
+  @@index([organizationId])
+  @@map("mcpOAuthClient")
+}
+
+model McpClientGrant {
+  id                 String                 @id @default(cuid())
+  organizationId     String
+  organization       Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  memberId           String
+  member             Member                 @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  /// Null for control-plane (CheckRail MCP Server) grants — Agent Clients have no Device.
+  deviceId           String?
+  device             Device?                @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  oauthClientId      String
+  oauthClient        McpOAuthClient         @relation(fields: [oauthClientId], references: [clientId], onDelete: Cascade)
+  clientTarget       String?
+  kind               McpResourceKind        @default(device_loopback)
+  resource           String
+  scope              String                 @default("mcp")
+  /// Callback the grant was consented for: a hosted Agent Client's identity (ADR-0019 §4). Null on old grants.
+  redirectUri        String?
+  expiresAt          DateTime
+  revokedAt          DateTime?
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+  authorizationCodes McpAuthorizationCode[]
+  refreshTokens      McpRefreshToken[]
+
+  @@unique([deviceId, clientTarget, oauthClientId, resource])
+  @@unique([memberId, oauthClientId, resource])
+  @@index([organizationId, revokedAt])
+  @@index([memberId, revokedAt])
+  @@index([deviceId, revokedAt])
+  @@index([expiresAt])
+  @@map("mcpClientGrant")
+}
+
+model McpAuthorizationCode {
+  id                  String         @id @default(cuid())
+  codeHash            String         @unique
+  grantId             String
+  grant               McpClientGrant @relation(fields: [grantId], references: [id], onDelete: Cascade)
+  organizationId      String
+  organization        Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  memberId            String
+  member              Member         @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  deviceId            String?
+  device              Device?        @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  clientId            String
+  oauthClient         McpOAuthClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  clientTarget        String?
+  resource            String
+  scope               String         @default("mcp")
+  redirectUri         String
+  codeChallenge       String
+  codeChallengeMethod String         @default("S256")
+  expiresAt           DateTime
+  usedAt              DateTime?
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+
+  @@index([grantId])
+  @@index([organizationId, expiresAt])
+  @@index([memberId])
+  @@index([deviceId])
+  @@index([clientId])
+  @@map("mcpAuthorizationCode")
+}
+
+model McpRefreshToken {
+  id        String            @id @default(cuid())
+  grantId   String
+  grant     McpClientGrant    @relation(fields: [grantId], references: [id], onDelete: Cascade)
+  familyId  String
+  tokenHash String            @unique
+  /// Scope granted to this refresh family (the code's scope); refresh can never widen it. Null = grant scope.
+  scope     String?
+  parentId  String?
+  parent    McpRefreshToken?  @relation("McpRefreshRotation", fields: [parentId], references: [id], onDelete: SetNull)
+  children  McpRefreshToken[] @relation("McpRefreshRotation")
+  expiresAt DateTime
+  usedAt    DateTime?
+  revokedAt DateTime?
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  @@index([grantId, revokedAt])
+  @@index([familyId, revokedAt])
+  @@index([parentId])
+  @@index([expiresAt])
+  @@map("mcpRefreshToken")
+}
+
+enum AgentClientEntryKind {
+  /// A built-in Client Target id (`cursor`, `claude-code`, …)
+  client_target
+  /// A hosted client's fixed callback, exact match only (no host or path-prefix patterns)
+  redirect_uri
+  /// A specific MCP OAuth client id an admin approved
+  client_id
+}
+
+enum AgentClientEntryStatus {
+  allowed
+  /// An unknown client tried to authorize; waits for an admin to approve or remove it.
+  pending
+  /// An admin blocked it: live grants are revoked and Members cannot request it.
+  blocked
+}
+
+/// Agent Client allowlist entry (ADR-0019 §4).
+model AgentClientAllowlistEntry {
+  id             String                     @id @default(cuid())
+  organizationId String
+  kind           AgentClientEntryKind
+  value          String
+  status         AgentClientEntryStatus     @default(allowed)
+  /// Display label (client name, callback host); never a secret.
+  label          String?
+  /// Approved for these Teams only; empty = the whole org.
+  teamIds        String[]                   @default([])
+  createdAt      DateTime                   @default(now())
+  updatedAt      DateTime                   @updatedAt
+  accessRequests AgentClientAccessRequest[]
+
+  @@unique([organizationId, kind, value])
+  @@index([organizationId, status])
+  @@map("agentClientAllowlistEntry")
+}
+
+/// Credential broker (ADR-0020): the org's OAuth app at a third-party MCP server's
+/// authorization server. Normally entered by an admin; DCR is the fallback.
+model UpstreamOAuthApp {
+  id                      String          @id @default(cuid())
+  organizationId          String
+  mcpServerId             String
+  issuer                  String
+  authorizationEndpoint   String          @default("")
+  tokenEndpoint           String
+  revocationEndpoint      String?
+  clientId                String
+  /// Sealed with the org data key; never returned by the API.
+  clientSecretCiphertext  Bytes?
+  /// How the secret goes to the token endpoint: `client_secret_basic` | `client_secret_post` | `none`
+  tokenEndpointAuthMethod String          @default("client_secret_basic")
+  /// Org-shared access token cache for `client_credentials` Connectors.
+  accessTokenCiphertext   Bytes?
+  accessTokenExpiresAt    DateTime?
+  /// `admin` (entered by an admin) | `cimd` (client ID metadata document; `clientId` is its URL) | `dcr` (RFC 7591 fallback)
+  source                  String          @default("admin")
+  /// Snapshot of the manifest's auth.scopes when the app was set up.
+  scopes                  String[]        @default([])
+  /// Provider lock-down steps an admin confirmed by hand; CheckRail cannot check them.
+  lockdownConfirmed       String[]        @default([])
+  createdAt               DateTime        @default(now())
+  updatedAt               DateTime        @updatedAt
+  linkedAccounts          LinkedAccount[]
+
+  @@unique([organizationId, mcpServerId])
+  @@map("upstreamOAuthApp")
+}
+
+/// A Member's tokens for one upstream OAuth app. Values are sealed with the org data key
+/// and never leave the API (writes on link) and the gateway (reads, refreshes).
+model LinkedAccount {
+  id                     String           @id @default(cuid())
+  organizationId         String
+  memberId               String
+  appId                  String
+  app                    UpstreamOAuthApp @relation(fields: [appId], references: [id], onDelete: Cascade)
+  refreshTokenCiphertext Bytes?
+  accessTokenCiphertext  Bytes?
+  accessTokenExpiresAt   DateTime?
+  grantedScopes          String?
+  lastUsedAt             DateTime?
+  /// Rows are deleted on revoke; kept for parity with the other credential models.
+  revokedAt              DateTime?
+  createdAt              DateTime         @default(now())
+  updatedAt              DateTime         @updatedAt
+
+  @@unique([memberId, appId])
+  @@index([organizationId, appId])
+  @@map("linkedAccount")
+}
+
+/// Per-org data key wrapped by the KEK (envelope encryption, ADR-0020 §3).
+model OrgDataKey {
+  organizationId String   @id
+  wrappedKey     Bytes
+  /// `env:CHECKRAIL_CREDENTIAL_KEK` today; a KMS key id when cloud moves to KMS.
+  kekId          String   @default("env:CHECKRAIL_CREDENTIAL_KEK")
+  createdAt      DateTime @default(now())
+
+  @@map("orgDataKey")
+}
+
+/// One in-flight "link your account" round trip: state + PKCE, bound to the Member who started it.
+model UpstreamLinkState {
+  id                     String    @id @default(cuid())
+  stateHash              String    @unique
+  organizationId         String
+  memberId               String
+  appId                  String
+  codeVerifierCiphertext Bytes
+  /// Set when "Link now" started this from an MCP consent screen: the PendingAuthorization to resume.
+  pendingAuthorizationId String?
+  expiresAt              DateTime
+  usedAt                 DateTime?
+  createdAt              DateTime  @default(now())
+
+  @@index([expiresAt])
+  @@map("upstreamLinkState")
+}
+
+/// An MCP authorize request held server-side while the Member links an account
+/// from the consent screen. Only `state` travels to the provider; the
+/// browser comes back with this row's opaque id, honoured only for the same
+/// Better Auth session and user, once, within 10 minutes.
+model PendingAuthorization {
+  id             String   @id @default(cuid())
+  organizationId String
+  memberId       String
+  userId         String
+  sessionId      String
+  /// The authorize request's own parameters (client_id, redirect_uri, resource, scope, PKCE challenge, state).
+  params         Json
+  expiresAt      DateTime
+  createdAt      DateTime @default(now())
+
+  @@index([expiresAt])
+  @@map("pendingAuthorization")
+}
+
+model Bundle {
+  id                 String          @id @default(cuid())
+  organizationId     String
+  slug               String
+  displayName        String
+  description        String?
+  createdByMemberId  String
+  archivedAt         DateTime?
+  archivedByMemberId String?
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+  versions           BundleVersion[]
+
+  @@unique([organizationId, slug])
+  @@index([organizationId])
+  @@index([organizationId, archivedAt])
+  @@map("bundle")
+}
+
+model BundleVersion {
+  id                   String         @id @default(cuid())
+  organizationId       String
+  bundleId             String
+  bundle               Bundle         @relation(fields: [bundleId], references: [id], onDelete: Cascade)
+  version              Int
+  manifest             Json
+  status               ArtifactStatus @default(draft)
+  createdByMemberId    String
+  /// Every member who created or edited this draft version (four-eyes integrity).
+  contributorMemberIds String[]       @default([])
+  publishedAt          DateTime?
+  createdAt            DateTime       @default(now())
+
+  @@unique([bundleId, version])
+  @@index([organizationId])
+  @@map("bundleVersion")
+}
+
+model ReviewRequest {
+  id                    String            @id @default(cuid())
+  organizationId        String
+  artifactType          String            @default("bundle") // bundle | skill_pack | connector
+  bundleVersionId       String?
+  /// The connector (McpServer.id) under review. Enabling one is a review, decided inline by
+  /// a security human who created it, or in the inbox (ADR-0014 amendment).
+  mcpServerId           String?
+  skillPackVersionId    String?
+  skillPackVersion      SkillPackVersion? @relation(fields: [skillPackVersionId], references: [id], onDelete: Cascade)
+  status                ReviewStatus      @default(pending)
+  submittedByMemberId   String
+  decidedByMemberId     String?
+  decisionNote          String?
+  createdAt             DateTime          @default(now())
+  decidedAt             DateTime?
+  // Task 16 — deterministic report (load-bearing); frozen once decided
+  riskReport            Json?
+  // Unused since ADR-0030 (the review summary was removed); kept for expand-only migrations.
+  aiSummary             Json?
+  // Advisory TypeSafe risk signals for SkillPack reviews, keyed by contentHash (ADR-0030).
+  // Never lowers riskReport; the queue uses it only to order within and above a severity band.
+  aiRisk                Json?
+  // Task 19 — dependency reviews: children are created when a SkillPackVersion is submitted
+  // and are decided together with their parent (ADR-0016).
+  parentReviewRequestId String?
+  parent                ReviewRequest?    @relation("DependencyReviews", fields: [parentReviewRequestId], references: [id], onDelete: Cascade)
+  dependencyReviews     ReviewRequest[]   @relation("DependencyReviews")
+
+  @@index([organizationId, status])
+  @@index([organizationId, artifactType, status])
+  @@index([bundleVersionId])
+  @@index([skillPackVersionId])
+  @@index([mcpServerId])
+  @@index([parentReviewRequestId])
+  @@map("reviewRequest")
+}
+
+model SyncAssignment {
+  id              String         @id @default(cuid())
+  organizationId  String
+  bundleVersionId String
+  targetType      SyncTargetType
+  targetId        String?
+  priority        Int            @default(0)
+  createdAt       DateTime       @default(now())
+
+  @@index([organizationId])
+  @@map("syncAssignment")
+}
+
+model DeviceInventorySnapshot {
+  id             String   @id @default(cuid())
+  organizationId String
+  deviceId       String
+  capturedAt     DateTime @default(now())
+  payload        Json
+
+  @@index([deviceId, capturedAt])
+  @@index([organizationId])
+  @@map("deviceInventorySnapshot")
+}
+
+// Metadata-only MCP tool invocation record (no args/prompts/bodies). ADR-0004.
+model InvocationEvent {
+  id              String     @id @default(cuid())
+  organizationId  String
+  /// Null for calls served by the CheckRail MCP Server itself (no Device, no proxy).
+  deviceId        String?
+  memberId        String
+  mcpServerId     String
+  toolName        String
+  startedAt       DateTime
+  durationMs      Int
+  status          String
+  errorClass      String?
+  clientTarget    String?
+  protocolEra     String?
+  protocolVersion String?
+  route           String?
+  fallbackReason  String?
+  proxyMode       ProxyMode?
+  /// Verified MCP OAuth client (`azp`) and grant behind the call (ADR-0019 §5). Null on old rows.
+  oauthClientId   String?
+  grantId         String?
+  /// Member API key behind the call (ADR-0025). Null for OAuth and device calls.
+  apiKeyId        String?
+  createdAt       DateTime   @default(now())
+
+  @@index([organizationId, startedAt])
+  @@index([organizationId, mcpServerId])
+  @@index([organizationId, memberId, startedAt])
+  @@index([organizationId, toolName, startedAt])
+  @@index([organizationId, clientTarget, startedAt])
+  @@index([organizationId, oauthClientId, startedAt])
+  @@map("invocationEvent")
+}
+
+model AuditLog {
+  id             String         @id @default(cuid())
+  organizationId String
+  actorMemberId  String?
+  actorUserId    String?
+  actorType      AuditActorType @default(member)
+  action         String
+  targetType     String
+  targetId       String
+  metadata       Json?
+  createdAt      DateTime       @default(now())
+
+  @@index([organizationId, createdAt])
+  @@map("auditLog")
+}
+
+// SkillPack catalog tables land here per task 02 note; ingest pipelines are task 11.
+model SkillPack {
+  id                 String             @id @default(cuid())
+  organizationId     String
+  slug               String
+  displayName        String
+  description        String?
+  archivedAt         DateTime?
+  archivedByMemberId String?
+  createdAt          DateTime           @default(now())
+  versions           SkillPackVersion[]
+
+  @@unique([organizationId, slug])
+  @@index([organizationId, archivedAt])
+  @@map("skillPack")
+}
+
+model SkillPackVersion {
+  id                   String          @id @default(cuid())
+  skillPackId          String
+  skillPack            SkillPack       @relation(fields: [skillPackId], references: [id], onDelete: Cascade)
+  version              Int
+  source               String // upload | git | skills_registry
+  sourceRef            Json
+  contentHash          String
+  blobKey              String
+  byteSize             Int
+  fileCount            Int
+  entrypoint           String          @default("SKILL.md")
+  /// SKILL.md frontmatter `name` (else source folder name) — what harnesses and other skills resolve. Null = legacy row, backfilled lazily on read.
+  skillName            String?
+  /// string[] of skill names this version invokes (ADR-0016). Version-scoped: snapshots are immutable.
+  dependencies         Json            @default("[]")
+  status               ArtifactStatus  @default(draft)
+  /// Member who authored/ingested this draft version (null on legacy rows).
+  createdByMemberId    String?
+  /// Every member who authored or edited this draft version (four-eyes integrity).
+  contributorMemberIds String[]        @default([])
+  publishedAt          DateTime?
+  createdAt            DateTime        @default(now())
+  reviewRequests       ReviewRequest[]
+
+  @@unique([skillPackId, version])
+  @@map("skillPackVersion")
+}
+
+/// SkillPack archive bytes when BLOB_BACKEND=postgres. Keyed by SkillPackVersion.blobKey (content-addressed).
+model Blob {
+  key       String   @id
+  bytes     Bytes
+  createdAt DateTime @default(now())
+
+  @@map("blob")
+}
+
+enum McpToolCatalogChangeType {
+  tool_added
+  tool_removed
+  description_changed
+  schema_changed
+}
+
+/// Tool catalog (ADR-0015): what an MCP server advertises in tools/list, captured
+/// per org and server at the proxy. Server-supplied capability metadata only, never
+/// prompts, arguments or responses. One row per distinct (description, schema) of a
+/// tool; steady traffic only touches lastSeenAt.
+model McpToolCatalogEntry {
+  id              String     @id @default(cuid())
+  organizationId  String
+  mcpServerId     String
+  toolName        String
+  /// sha256 of the normalized description.
+  descriptionHash String
+  /// sha256 of the normalized inputSchema plus the readOnly/destructive hints.
+  schemaHash      String
+  description     String
+  inputSchema     Json
+  /// MCP tool annotations: hints the server supplies (ADR-0021 §3). Null = not annotated.
+  readOnlyHint    Boolean?
+  destructiveHint Boolean?
+  proxyMode       ProxyMode?
+  firstSeenAt     DateTime   @default(now())
+  lastSeenAt      DateTime   @default(now())
+  /// Set when the tool disappears or this version is replaced; null = currently advertised.
+  retiredAt       DateTime?
+
+  @@unique([organizationId, mcpServerId, toolName, descriptionHash, schemaHash])
+  @@index([organizationId, mcpServerId, retiredAt])
+  @@map("mcpToolCatalogEntry")
+}
+
+/// A change under an already-seen server (the first observation is the silent baseline).
+model McpToolCatalogChange {
+  id                     String                   @id @default(cuid())
+  organizationId         String
+  mcpServerId            String
+  changeType             McpToolCatalogChangeType
+  toolName               String
+  beforeEntryId          String?
+  afterEntryId           String?
+  detectedAt             DateTime                 @default(now())
+  acknowledgedAt         DateTime?
+  acknowledgedByMemberId String?
+
+  @@index([organizationId, acknowledgedAt, detectedAt])
+  @@index([organizationId, mcpServerId, detectedAt])
+  @@map("mcpToolCatalogChange")
+}
+
+enum McpServerStatus {
+  draft
+  in_review
+  enabled
+  disabled
+}
+
+enum McpServerTransport {
+  http
+  sse
+}
+
+enum McpServerAuthType {
+  none
+  oauth
+  static_headers
+  client_credentials
+}
+
+enum McpServerAccessTarget {
+  team
+  all_members
+}
+
+/// An org-level remote MCP server, called a Connector in the UI (ADR-0022).
+/// It lives outside Bundle manifests; Teams get access directly, and Bundles may
+/// reference it with `connectorRef`. Its transport and auth are frozen once it is
+/// enabled; its url changes only by a new review, decided by a human (ADR-0022 §4).
+model McpServer {
+  id                     String             @id @default(cuid())
+  organizationId         String
+  /// Equal to the manifest server id, so UpstreamOAuthApp, LinkedAccount,
+  /// InvocationEvent.mcpServerId, the tool catalog and policy rules key on it.
+  slug                   String
+  name                   String
+  description            String?
+  url                    String
+  transport              McpServerTransport
+  authType               McpServerAuthType  @default(none)
+  scopes                 String[]           @default([])
+  /// Org-shared request headers (`static_headers`): JSON Record<string, string>
+  /// sealed with the org data key. Never returned by the API or synced to Devices.
+  headersCiphertext      Bytes?
+  /// Plaintext header names only (e.g. ["Authorization", "X-API-Key"]) for UI & review.
+  headerNames            String[]           @default([])
+  headersSetAt           DateTime?
+  status                 McpServerStatus    @default(draft)
+  /// member | agent (an Agent Client drafted it, ADR-0014) | system (the backfill)
+  createdByActorType     AuditActorType     @default(member)
+  createdByMemberId      String?
+  /// Every member who authored or edited this connector while in draft (four-eyes integrity).
+  contributorMemberIds   String[]           @default([])
+  /// The verified Agent Client (`azp`) when an AI tool drafted it.
+  createdByOauthClientId String?
+  enabledAt              DateTime?
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
+  access                 McpServerAccess[]
+
+  @@unique([organizationId, slug])
+  @@index([organizationId, status])
+  @@map("mcpServer")
+}
+
+/// Who may use a connector through the Org endpoint: a Team, or every Member.
+model McpServerAccess {
+  id             String                @id @default(cuid())
+  organizationId String
+  mcpServerId    String
+  mcpServer      McpServer             @relation(fields: [mcpServerId], references: [id], onDelete: Cascade)
+  targetType     McpServerAccessTarget
+  /// The Team's id; empty for all_members.
+  targetId       String                @default("")
+  createdAt      DateTime              @default(now())
+
+  @@unique([mcpServerId, targetType, targetId])
+  @@index([organizationId, targetType, targetId])
+  @@map("mcpServerAccess")
+}
+
+enum ToolPolicySelector {
+  name
+  readOnly
+  destructive
+  /// `*`: every tool the server advertises
+  any
+}
+
+enum ToolPolicySubject {
+  all_members
+  team
+  agent_client
+}
+
+enum ToolPolicyEffect {
+  allow
+  deny
+}
+
+/// Tool policy rule (ADR-0021): (MCP server, tool selector) × subject → allow | deny.
+/// Edited by security and admin roles in the admin UI only, never by an MCP tool.
+/// Presets write these rows; nothing is stored as "a preset".
+model ToolPolicyRule {
+  id                String             @id @default(cuid())
+  organizationId    String
+  /// Connector slug / manifest server id, like the tool catalog and InvocationEvent.
+  mcpServerId       String
+  selectorKind      ToolPolicySelector
+  /// Set only for `name`; empty otherwise so the unique key holds.
+  toolName          String             @default("")
+  subjectKind       ToolPolicySubject
+  /// Team id or AgentClientAllowlistEntry id; empty for all_members.
+  subjectId         String             @default("")
+  effect            ToolPolicyEffect
+  /// Why the rule exists, in the author's words (Policies). Plain text, never a secret.
+  reason            String?
+  createdByMemberId String?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  @@unique([organizationId, mcpServerId, selectorKind, toolName, subjectKind, subjectId])
+  @@index([organizationId, mcpServerId])
+  @@map("toolPolicyRule")
+}
+
+enum AgentClientRequestDecision {
+  approved
+  approved_for_teams
+  blocked
+}
+
+/// A Member asked for an AI tool the allowlist does not allow them yet.
+/// The reason is Member-entered plain text: rendered as text, never in AuditLog.
+model AgentClientAccessRequest {
+  id                String                      @id @default(cuid())
+  organizationId    String
+  entryId           String
+  entry             AgentClientAllowlistEntry   @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  memberId          String
+  reason            String?
+  /// `{entryId}:{memberId}` while open, null once decided: one open request per Member and entry.
+  openKey           String?                     @unique
+  decision          AgentClientRequestDecision?
+  decidedAt         DateTime?
+  decidedByMemberId String?
+  createdAt         DateTime                    @default(now())
+
+  @@index([organizationId, decidedAt])
+  @@index([memberId])
+  @@map("agentClientAccessRequest")
+}

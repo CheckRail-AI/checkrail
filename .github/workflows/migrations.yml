@@ -1,0 +1,33 @@
+name: migrations
+
+# Fails on a migration that breaks the code still serving while it applies
+# (docs/migrations.md).
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/api/prisma/migrations/**'
+      - 'scripts/check-migrations*'
+      - '.github/workflows/migrations.yml'
+  pull_request:
+    paths:
+      - 'apps/api/prisma/migrations/**'
+      - 'scripts/check-migrations*'
+      - '.github/workflows/migrations.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - run: node --test scripts/check-migrations.test.mjs
+      - run: node scripts/check-migrations.mjs

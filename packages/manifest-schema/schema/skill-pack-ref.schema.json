@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://checkrail.ai/schema/v1/skill-pack-ref.schema.json",
+  "title": "SkillPackRef",
+  "description": "Reference to a published SkillPackVersion in the same Organization. Skill file trees are never embedded in the manifest (ADR-0007).",
+  "type": "object",
+  "properties": {
+    "skillPackId": {
+      "type": "string",
+      "description": "Org catalog slug of the SkillPack (e.g. pr-review)",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+    },
+    "version": {
+      "type": "integer",
+      "description": "Pinned SkillPackVersion number",
+      "minimum": 1
+    },
+    "clientTargets": {
+      "type": "array",
+      "description": "Client Targets to materialize on; defaults to the bundle spec.clientTargets",
+      "items": {
+        "enum": ["cursor", "claude-code", "gemini-cli", "antigravity", "vscode", "copilot-cli", "codex", "opencode"]
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    }
+  },
+  "required": ["skillPackId", "version"],
+  "additionalProperties": false
+}

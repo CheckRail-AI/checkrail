@@ -1,0 +1,38 @@
+{
+  "name": "@checkrail-ai/gateway",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "description": "MCP cloud gateway — routes org-managed MCP traffic, emits InvocationEvents",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "tsx src/index.ts",
+    "db:generate": "prisma generate --schema ../api/prisma/schema.prisma",
+    "test": "node --import tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.11",
+    "@modelcontextprotocol/client": "^2.0.0",
+    "@modelcontextprotocol/hono": "^2.0.0",
+    "@modelcontextprotocol/node": "^2.0.0",
+    "@modelcontextprotocol/server": "^2.0.0",
+    "@modelcontextprotocol/server-legacy": "^2.0.0",
+    "@prisma/adapter-pg": "^7.8.0",
+    "@prisma/client": "^7.8.0",
+    "@checkrail-ai/credential-broker": "*",
+    "@checkrail-ai/mcp-governance": "*",
+    "@checkrail-ai/manifest-schema": "*",
+    "dotenv": "^16.5.0",
+    "hono": "^4.13.19",
+    "jose": "^6.3.1",
+    "pg": "^8.16.0",
+    "undici": "^7.30.1",
+    "ws": "^8.23.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.15.0",
+    "@types/ws": "^8.18.1"
+  }
+}

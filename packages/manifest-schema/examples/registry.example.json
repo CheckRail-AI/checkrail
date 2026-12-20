@@ -1,0 +1,10 @@
+{
+  "pr-review": {
+    "2": "published",
+    "3": "published",
+    "4": "draft"
+  },
+  "security-review": {
+    "1": "pending_security"
+  }
+}

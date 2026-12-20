@@ -1,0 +1,215 @@
+import type { JSONRPCMessage, Transport, TransportSendOptions } from '@modelcontextprotocol/server'
+import { fetch as undiciFetch, type Agent, type Response as UndiciResponse } from 'undici'
+import { createPinnedDispatcher } from '../upstream/pinned-fetch.js'
+import type { PinnedAddress } from '../upstream/ssrf.js'
+
+export const DEFAULT_MAX_RESPONSE_BYTES = 10 * 1024 * 1024 // 10 MiB
+export const DEFAULT_UPSTREAM_TIMEOUT_MS = 60_000
+export const DISCOVERY_UPSTREAM_TIMEOUT_MS = 20_000
+
+/** The upstream answered HTTP with an error and no JSON-RPC body (e.g. 401 from a sign-in gate). */
+export class UpstreamHttpError extends Error {
+  constructor(readonly status: number) {
+    super(`upstream answered HTTP ${status}`)
+    this.name = 'UpstreamHttpError'
+  }
+}
+
+/** The upstream response body exceeded the streaming byte cap. */
+export class UpstreamResponseTooLargeError extends Error {
+  constructor(readonly limitBytes: number) {
+    super(`upstream response exceeded ${limitBytes} bytes`)
+    this.name = 'UpstreamResponseTooLargeError'
+  }
+}
+
+export async function readResponseTextCapped(
+  res: Pick<UndiciResponse, 'headers' | 'body'>,
+  maxBytes: number,
+): Promise<string> {
+  const rawLength = res.headers.get('content-length')
+  if (rawLength !== null) {
+    const declared = Number(rawLength)
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      await res.body?.cancel().catch(() => {})
+      throw new UpstreamResponseTooLargeError(maxBytes)
+    }
+  }
+  if (!res.body) return ''
+  const reader = res.body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (!value) continue
+      total += value.byteLength
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {})
+        throw new UpstreamResponseTooLargeError(maxBytes)
+      }
+      chunks.push(value)
+    }
+  } finally {
+    reader.releaseLock()
+  }
+  return Buffer.concat(chunks, total).toString('utf8')
+}
+
+export interface UnaryHttpTransportOptions {
+  timeoutMs?: number
+  maxResponseBytes?: number
+  createDispatcher?: (hostname: string, pinned: PinnedAddress) => Agent
+}
+
+/** ponytail: buffered unary JSON-RPC — upgrade path: framed tunnel streaming transport. */
+export class UnaryHttpTransport implements Transport {
+  onclose?: () => void
+  onerror?: (error: Error) => void
+  onmessage?: (message: JSONRPCMessage) => void
+
+  private readonly timeoutOverrideMs?: number
+  private readonly maxResponseBytes: number
+  private dispatcher?: Agent
+  private closed = false
+  private readonly inFlight = new Set<AbortController>()
+
+  constructor(
+    private readonly url: string,
+    private readonly headers: Record<string, string> = {},
+    pinnedAddress?: PinnedAddress,
+    options: UnaryHttpTransportOptions = {},
+  ) {
+    this.timeoutOverrideMs = options.timeoutMs
+    this.maxResponseBytes = options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES
+    const makeDispatcher = options.createDispatcher ?? createPinnedDispatcher
+    this.dispatcher = pinnedAddress
+      ? makeDispatcher(new URL(url).hostname, pinnedAddress)
+      : undefined
+  }
+
+  async start(): Promise<void> {}
+
+  async close(): Promise<void> {
+    this.closed = true
+    for (const controller of this.inFlight) {
+      controller.abort(new Error('transport closed'))
+    }
+    this.inFlight.clear()
+    const dispatcher = this.dispatcher
+    this.dispatcher = undefined
+    if (dispatcher) await dispatcher.destroy().catch(() => {})
+    this.onclose?.()
+  }
+
+  timeoutMsFor(message: JSONRPCMessage): number {
+    if (this.timeoutOverrideMs !== undefined) return this.timeoutOverrideMs
+    const method = 'method' in message ? message.method : undefined
+    return method === 'initialize' || method === 'tools/list'
+      ? DISCOVERY_UPSTREAM_TIMEOUT_MS
+      : DEFAULT_UPSTREAM_TIMEOUT_MS
+  }
+
+  async send(message: JSONRPCMessage, _options?: TransportSendOptions): Promise<void> {
+    if (this.closed) throw new Error('transport closed')
+    const isNotification = !('id' in message) || message.id === undefined
+    const controller = new AbortController()
+    this.inFlight.add(controller)
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(this.timeoutMsFor(message))])
+    try {
+      const res = await undiciFetch(this.url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...this.headers },
+        body: JSON.stringify(message),
+        redirect: 'manual',
+        dispatcher: this.dispatcher,
+        signal,
+      })
+      if (isNotification || res.status === 202) {
+        await res.body?.cancel().catch(() => {})
+        return
+      }
+      const text = await readResponseTextCapped(res, this.maxResponseBytes)
+      // Streamable HTTP servers (GitHub's among them) may answer with SSE: one JSON-RPC message per event.
+      const bodies = (res.headers.get('content-type') ?? '').includes('text/event-stream') ? sseData(text) : [text]
+      let parsed: unknown[]
+      try {
+        parsed = bodies.filter(Boolean).map((body) => JSON.parse(body) as unknown)
+      } catch (error) {
+        // Throw, never only onerror: the request would then wait out the caller's timeout for an answer that is not coming.
+        throw res.status >= 300 ? new UpstreamHttpError(res.status) : error
+      }
+      // A JSON-RPC error body is the server's answer whatever the status; anything else on 3xx/4xx/5xx, or an empty reply, fails fast.
+      // 3xx too: redirects are not followed (SSRF pinning), and a moved host (308) must fail fast, not hang.
+      if ((res.status >= 300 || parsed.length === 0) && !parsed.some((m) => m && typeof m === 'object' && 'jsonrpc' in m)) {
+        throw new UpstreamHttpError(res.status)
+      }
+      for (const m of parsed) this.onmessage?.(m as JSONRPCMessage)
+    } finally {
+      this.inFlight.delete(controller)
+    }
+  }
+}
+
+/**
+ * The `data` of each event in a fully buffered SSE body.
+ * ponytail: waits for the stream to end, so an upstream that holds it open
+ * times out; upgrade path: deliver events as they arrive.
+ */
+export function sseData(text: string): string[] {
+  return text
+    .split(/\r?\n\r?\n/)
+    .map((event) =>
+      event
+        .split(/\r?\n/)
+        .filter((line) => line.startsWith('data:'))
+        .map((line) => line.slice(5).replace(/^ /, ''))
+        .join('\n'),
+    )
+    .filter(Boolean)
+}
+
+export type TunnelRpcForwarder = (
+  serverId: string,
+  body: Uint8Array,
+) => Promise<Uint8Array>
+
+/** Device-tunnel stdio upstream — one JSON-RPC request/response per send(). */
+export class TunnelRpcTransport implements Transport {
+  onclose?: () => void
+  onerror?: (error: Error) => void
+  onmessage?: (message: JSONRPCMessage) => void
+
+  constructor(
+    private readonly serverId: string,
+    private readonly forward: TunnelRpcForwarder,
+    private readonly maxResponseBytes = DEFAULT_MAX_RESPONSE_BYTES,
+  ) {}
+
+  async start(): Promise<void> {}
+
+  async close(): Promise<void> {
+    this.onclose?.()
+  }
+
+  async send(message: JSONRPCMessage, _options?: TransportSendOptions): Promise<void> {
+    const isNotification = !('id' in message) || message.id === undefined
+    const body = new TextEncoder().encode(JSON.stringify(message))
+    try {
+      const response = await this.forward(this.serverId, body)
+      if (isNotification) return
+      if (response.byteLength > this.maxResponseBytes) {
+        throw new UpstreamResponseTooLargeError(this.maxResponseBytes)
+      }
+      const text = new TextDecoder().decode(response)
+      if (!text) return
+      this.onmessage?.(JSON.parse(text) as JSONRPCMessage)
+    } catch (error) {
+      const err = error instanceof Error ? error : new Error(String(error))
+      this.onerror?.(err)
+      // Throw, never only onerror: the pending request would wait out the SDK's 60 s timeout.
+      throw err
+    }
+  }
+}

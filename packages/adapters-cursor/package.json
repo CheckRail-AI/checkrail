@@ -1,0 +1,15 @@
+{
+  "name": "@checkrail-ai/adapters-cursor",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Cursor platform adapter — ~/.cursor/mcp.json and skills/",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@checkrail-ai/adapters-shared": "0.1.0",
+    "@checkrail-ai/manifest-schema": "0.1.0"
+  }
+}

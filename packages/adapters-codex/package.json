@@ -1,0 +1,16 @@
+{
+  "name": "@checkrail-ai/adapters-codex",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Codex CLI adapter — ~/.codex/config.toml mcp_servers patch and ~/.agents/skills/",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@checkrail-ai/adapters-shared": "0.1.0",
+    "@checkrail-ai/manifest-schema": "0.1.0",
+    "toml-eslint-parser": "1.0.3"
+  }
+}

@@ -1,0 +1,157 @@
+name: Desktop agent
+
+# Public CI verifies Rust unit tests, the bundled Node engine sidecar, and
+# unsigned macOS/Windows Tauri builds. Signed & notarized CheckRail Cloud builds
+# run in a private ops repo (no signing secrets live here).
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/desktop/**'
+      - 'packages/desktop-engine/**'
+      - 'scripts/*desktop*sidecar.mjs'
+      - 'scripts/build-desktop-engine.mjs'
+      - '.github/workflows/desktop.yml'
+      - '!**/*.md'
+  pull_request:
+    paths:
+      - 'apps/desktop/**'
+      - 'packages/desktop-engine/**'
+      - 'scripts/*desktop*sidecar.mjs'
+      - 'scripts/build-desktop-engine.mjs'
+      - '.github/workflows/desktop.yml'
+      - '!**/*.md'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      rust: ${{ steps.diff.outputs.rust }}
+      app: ${{ steps.diff.outputs.app }}
+      engine: ${{ steps.diff.outputs.engine }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] ||
+            ! files=$(git diff --name-only "$BASE" HEAD 2>/dev/null); then
+            files=.github/workflows/desktop.yml
+          fi
+          files=$(printf '%s\n' "$files" | grep -v '\.md$' || true)
+          printf 'Changed:\n%s\n' "$files"
+          has() { printf '%s\n' "$files" | grep -Eq "$1|^\.github/workflows/desktop\.yml$" && echo true || echo false; }
+          {
+            echo "rust=$(has '^apps/desktop/src-tauri/')"
+            echo "app=$(has '^apps/desktop/|^scripts/[^/]*desktop[^/]*\.mjs$')"
+            echo "engine=$(has '^packages/desktop-engine/')"
+          } >> "$GITHUB_OUTPUT"
+
+  engine:
+    name: Engine bundle health check
+    needs: changes
+    if: needs.changes.outputs.engine == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm i -g npm@12.2.0
+      - run: npm ci
+      - run: npm -w @checkrail-ai/desktop run engine:bundle
+      - run: |
+          echo '{"id":"1","command":"health","params":{}}' |
+            timeout 10 node apps/desktop/src-tauri/resources/desktop-engine.mjs |
+            head -1 | tee /dev/stderr | grep -q '"ok":true'
+
+  test:
+    name: Rust tests (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/desktop/src-tauri
+      - name: cargo test
+        working-directory: apps/desktop/src-tauri
+        run: cargo test
+
+  build:
+    name: Unsigned bundle (${{ matrix.os }})
+    needs: [changes, test, engine]
+    if: >-
+      !cancelled() &&
+      needs.test.result != 'failure' && needs.engine.result != 'failure' &&
+      (needs.changes.outputs.app == 'true' ||
+        (github.event_name != 'pull_request' && needs.changes.outputs.engine == 'true'))
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+        include:
+          - os: macos-latest
+            bundles: dmg
+          - os: windows-latest
+            bundles: msi
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm i -g npm@12.2.0
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/desktop/src-tauri
+      - name: Install dependencies
+        run: npm ci
+      - name: Prepare pinned Node sidecar
+        run: npm run desktop:prepare-sidecar
+      - name: Build unsigned bundle
+        working-directory: apps/desktop
+        env:
+          AGENT_MODE: prod
+          CHECKRAIL_PROD_API_URL: https://api.checkrail.ai
+          CHECKRAIL_PROD_GATEWAY_URL: https://gateway.checkrail.ai
+        run: npx tauri build --bundles ${{ matrix.bundles }}
+      - name: Upload unsigned installer artifact
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agent-unsigned-${{ matrix.os }}
+          path: |
+            apps/desktop/src-tauri/target/release/bundle/dmg/*.dmg
+            apps/desktop/src-tauri/target/release/bundle/msi/*.msi
+          if-no-files-found: error

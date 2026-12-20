@@ -1,0 +1,22 @@
+{
+  "name": "@checkrail-ai/connector-host",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "description": "Hosted connectors: serves vetted stdio-only MCP servers over HTTP, credentials per request (ADR-0027)",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "tsx src/index.ts",
+    "test": "node --import tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@activecampaign/postmark-mcp": "2.1.1",
+    "@brave/brave-search-mcp-server": "2.2.0",
+    "@iterable/mcp": "1.9.1",
+    "@mailgun/mcp-server": "2.3.1",
+    "@mailjet/mailjet-mcp-server": "1.2.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "jose": "^6.3.1"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "name": "@checkrail-ai/manifest-schema",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "checkrail/v1 Bundle manifest JSON Schema, TypeScript types, and validator",
+  "exports": {
+    ".": "./src/index.ts",
+    "./client-targets": "./src/client-targets.ts",
+    "./schema/*": "./schema/*"
+  },
+  "bin": {
+    "validate-manifest": "./cli/validate-manifest.ts"
+  },
+  "dependencies": {
+    "ajv": "^8.17.1",
+    "yaml": "^2.8.0"
+  }
+}

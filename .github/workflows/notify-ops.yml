@@ -1,0 +1,100 @@
+name: notify-ops
+
+# Dispatches the private ops repo (repository variable OPS_DISPATCH_REPO, as
+# owner/name) when main or a version tag updates, so it builds production images
+# and signed cloud desktop binaries without any prod secrets, internal URLs or
+# ops repo names living in this public repo.
+# release.yml calls it with the tag of each release (a tag created by its
+# GITHUB_TOKEN starts no workflow); a tag pushed by hand triggers it directly.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag (vX.Y.Z) that points at the calling commit
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  dispatch:
+    if: github.repository == 'CheckRail-AI/checkrail'
+    environment: ops-dispatch
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      # Set for a release (called by release.yml) or a pushed v* tag; empty for a main push.
+      RELEASE_TAG: ${{ inputs.tag || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || '' }}
+    steps:
+      - name: Checkout repository to verify version tag ancestry
+        if: env.RELEASE_TAG != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify the version tag points at this commit, an ancestor of origin/main
+        if: env.RELEASE_TAG != ''
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          tagged="$(git rev-parse --verify --quiet "refs/tags/${RELEASE_TAG}^{commit}" || true)"
+          if [ "$tagged" != "$SHA" ]; then
+            echo "::error::Git tag $RELEASE_TAG must point at the commit being dispatched ($SHA)."
+            exit 1
+          fi
+          if ! git rev-parse --verify --quiet refs/remotes/origin/main >/dev/null; then
+            echo "::error::Could not resolve refs/remotes/origin/main to verify version tag ancestry."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$SHA" refs/remotes/origin/main; then
+            echo "::error::Tag commit $SHA is not an ancestor of refs/remotes/origin/main; refusing to dispatch the ops repo."
+            exit 1
+          fi
+
+      - name: Skip if OPS_DISPATCH_TOKEN or OPS_DISPATCH_REPO is not configured (e.g. forks)
+        id: check
+        env:
+          TOKEN: ${{ secrets.OPS_DISPATCH_TOKEN }}
+          REPO: ${{ vars.OPS_DISPATCH_REPO }}
+        run: |
+          if [ -z "$TOKEN" ] || [ -z "$REPO" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "OPS_DISPATCH_TOKEN or OPS_DISPATCH_REPO not set; skipping the ops dispatch."
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Dispatch the production deploy on main push
+        if: steps.check.outputs.enabled == 'true' && env.RELEASE_TAG == '' && github.ref == 'refs/heads/main'
+        env:
+          TOKEN: ${{ secrets.OPS_DISPATCH_TOKEN }}
+          REPO: ${{ vars.OPS_DISPATCH_REPO }}
+          SHA: ${{ github.sha }}
+          REF: ${{ github.ref }}
+        run: |
+          curl -sS --fail-with-body -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $TOKEN" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${REPO}/dispatches" \
+            -d "$(jq -nc --arg sha "$SHA" --arg ref "$REF" '{event_type:"checkrail-main-pushed",client_payload:{sha:$sha,ref:$ref}}')"
+
+      - name: Dispatch the signed desktop release on version tag
+        if: steps.check.outputs.enabled == 'true' && env.RELEASE_TAG != ''
+        env:
+          TOKEN: ${{ secrets.OPS_DISPATCH_TOKEN }}
+          REPO: ${{ vars.OPS_DISPATCH_REPO }}
+          SHA: ${{ github.sha }}
+          REF: ${{ env.RELEASE_TAG }}
+        run: |
+          curl -sS --fail-with-body -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $TOKEN" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${REPO}/dispatches" \
+            -d "$(jq -nc --arg sha "$SHA" --arg ref "$REF" '{event_type:"checkrail-release",client_payload:{sha:$sha,ref:$ref}}')"

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://v2-11-10.turborepo.dev/schema.json",
+  "dangerouslyDisablePackageManagerCheck": true,
+  "agentGuidance": false,
+  "tasks": {
+    "dev": {
+      "cache": false,
+      "persistent": true,
+      "passThroughEnv": ["CHECKRAIL_API_URL", "CHECKRAIL_GATEWAY_URL", "CHECKRAIL_DEV"]
+    },
+    "build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**", ".next/**", "target/**"]
+    },
+    "test": {
+      "dependsOn": ["^build"],
+      "cache": false
+    }
+  }
+}

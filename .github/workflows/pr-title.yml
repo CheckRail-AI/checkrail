@@ -1,0 +1,25 @@
+name: pr-title
+
+# A squash merge uses the PR title as the commit subject, and release-please reads
+# that subject to pick the next version and write the changelog. It silently skips
+# anything else, so a badly titled PR would never reach a release.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require a Conventional Commit title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pattern='^(feat|fix|perf|revert|docs|chore|ci|test|refactor|build|style)(\([a-z0-9,/-]+\))?!?: .+'
+          if ! [[ "$TITLE" =~ $pattern ]]; then
+            echo "::error::PR title must look like 'fix(api): what changed' (see AGENTS.md). Got: $TITLE"
+            exit 1
+          fi

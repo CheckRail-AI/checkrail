@@ -1,0 +1,19 @@
+{
+  "name": "@checkrail-ai/credential-broker",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "description": "Upstream credential broker (ADR-0020): envelope encryption, upstream OAuth client, SSRF-guarded fetch",
+  "exports": {
+    ".": "./src/index.ts",
+    "./ssrf": "./src/ssrf.ts",
+    "./pinned-fetch": "./src/pinned-fetch.ts"
+  },
+  "scripts": {
+    "test": "node --import tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "undici": "^7.30.1"
+  }
+}

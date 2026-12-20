@@ -1,0 +1,23 @@
+# Example checkrail/v1 Bundle: one MCP server + a pinned SkillPack reference.
+# Validate with:
+#   npm run manifest:validate -- packages/manifest-schema/examples/engineering-baseline.yaml \
+#     --registry packages/manifest-schema/examples/registry.example.json
+apiVersion: checkrail/v1
+kind: Bundle
+metadata:
+  name: engineering-baseline
+  displayName: Engineering baseline
+  description: Approved MCP servers and SkillPacks for the engineering org.
+spec:
+  clientTargets: [cursor, claude-code, antigravity]
+  mcpServers:
+    - id: github
+      displayName: GitHub MCP
+      transport: stdio
+      command: npx
+      args: ["-y", "@modelcontextprotocol/server-github"]
+      env:
+        GITHUB_PERSONAL_ACCESS_TOKEN: "${KEYCHAIN:github_pat}"
+  skillPackRefs:
+    - skillPackId: pr-review
+      version: 3

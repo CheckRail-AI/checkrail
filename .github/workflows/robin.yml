@@ -1,0 +1,69 @@
+# Started from `npx robin-review`, now hand-maintained: do not regenerate.
+# The generated file calls upstream's reusable workflow, which runs
+# antongulin/robin@main whatever tag the call pins.
+name: Robin
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  review:
+    # Dependabot runs get Dependabot secrets, not Actions secrets, and fork PRs on
+    # a public repo receive no secrets at all — LLM_API_KEY would be empty and Gemini
+    # answers HTTP 400. Maintainers can still trigger reviews on fork PRs via /review.
+    if: |
+      github.repository == 'CheckRail-AI/checkrail' && (
+        (github.event_name == 'pull_request' && github.actor != 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository) ||
+        (
+          github.event_name == 'issue_comment' &&
+          github.event.issue.pull_request &&
+          contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association) &&
+          (
+            startsWith(github.event.comment.body, '/review') ||
+            startsWith(github.event.comment.body, '/robin') ||
+            startsWith(github.event.comment.body, '/summary') ||
+            startsWith(github.event.comment.body, '/help')
+          )
+        )
+      )
+    # Job-level so a skipped run from an unrelated PR comment cannot cancel a review.
+    concurrency:
+      group: robin-${{ github.event.pull_request.number || github.event.issue.number }}-${{ github.workflow }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Skip if LLM_API_KEY is not configured
+        id: check
+        env:
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+        run: |
+          if [ -z "$LLM_API_KEY" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "LLM_API_KEY not set; skipping Robin review."
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+        shell: bash
+
+      # Exact commit. .github/dependabot.yml bumps the SHA and tag comment.
+      - if: steps.check.outputs.enabled == 'true'
+        uses: antongulin/robin@a31f9735129fc4945d216aa6dd6b68a98209820a # v2.13.5
+        with:
+          # Same as the default, but its presence also makes `npx robin-review`
+          # leave this file alone instead of rewriting it back to @main.
+          github-token: ${{ github.token }}
+          llm-api-key: ${{ secrets.LLM_API_KEY }}
+          llm-base-url: ${{ vars.LLM_BASE_URL }}
+          model: ${{ vars.LLM_MODEL }}
+          # Keep agent-mode disabled so fork PRs (including maintainer /review
+          # comments where head.repo is not in the issue_comment payload) never
+          # execute repository tools against untrusted PR heads.
+          agent-mode: "off"

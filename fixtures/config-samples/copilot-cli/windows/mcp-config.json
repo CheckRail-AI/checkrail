@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "filesystem-spike": {
+      "type": "local",
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/tmp/mcp-enterprise-spike"],
+      "tools": ["*"]
+    },
+    "org-proxy-example": {
+      "type": "http",
+      "url": "https://mcp.example.com/org/acme/filesystem-spike",
+      "headers": {
+        "Authorization": "Bearer ${env:MCP_ENTERPRISE_TOKEN}"
+      },
+      "tools": ["*"]
+    }
+  }
+}

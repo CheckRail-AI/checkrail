@@ -1,0 +1,56 @@
+name: Adapters
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'packages/adapters-*/**'
+      - 'packages/manifest-schema/**'
+      - 'packages/inventory-schema/**'
+      - 'packages/desktop-engine/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/adapters.yml'
+      - '!**/*.md'
+      - 'fixtures/**' # after the .md exclusion: skill-pack fixtures are SKILL.md files
+  pull_request:
+    paths:
+      - 'packages/adapters-*/**'
+      - 'packages/manifest-schema/**'
+      - 'packages/inventory-schema/**'
+      - 'packages/desktop-engine/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/adapters.yml'
+      - '!**/*.md'
+      - 'fixtures/**' # after the .md exclusion: skill-pack fixtures are SKILL.md files
+
+concurrency:
+  # One group per commit on main, so every merged commit gets a result. PR runs
+  # are disposable.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Golden tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm i -g npm@12.2.0
+      - run: npm ci
+      - run: npm test

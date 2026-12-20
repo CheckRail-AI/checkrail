@@ -1,0 +1,190 @@
+name: docker-publish
+
+# Publishes self-hosted Docker images to GHCR (ghcr.io/<owner>/<repo>/*) for each
+# release (called by release.yml), a version tag pushed by hand (v*), or a manual
+# workflow_dispatch. PRs build all four Dockerfiles without pushing to catch
+# Dockerfile regressions early.
+on:
+  push:
+    tags:
+      - 'v*'
+  pull_request:
+    paths:
+      - 'apps/api/**'
+      - 'apps/gateway/**'
+      - 'apps/admin/**'
+      - 'apps/connector-host/**'
+      - 'packages/manifest-schema/**'
+      - 'packages/credential-broker/**'
+      - 'packages/mcp-governance/**'
+      - 'packages/inventory-schema/**'
+      - 'packages/adapters-*/**'
+      - 'scripts/bootstrap-self-hosted-admin.ts'
+      - 'scripts/sign-in-link.ts'
+      - 'scripts/third-party-notices.mjs'
+      - 'scripts/third-party-notices.test.mjs'
+      - 'LICENSE'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'tsconfig.json'
+      - '.dockerignore'
+      - '.github/workflows/docker-publish.yml'
+      - '!**/*.md'
+      - 'THIRD_PARTY_NOTICES.md'
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag (vX.Y.Z) that points at the calling commit
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Image tag (e.g. v0.2.0 — a v tag must point at the commit of the chosen ref)
+        required: true
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  build:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [api, gateway, admin, connector-host]
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Every image runs this script; its test needs no install, so one matrix leg runs it.
+      - name: Third-party notices test
+        if: matrix.image == 'api'
+        run: node --test scripts/third-party-notices.test.mjs
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: apps/${{ matrix.image }}/Dockerfile
+          push: false
+          cache-from: type=gha,scope=public-${{ matrix.image }}
+
+  publish:
+    if: github.event_name != 'pull_request' && github.repository == 'CheckRail-AI/checkrail'
+    environment: ghcr-publish
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [api, gateway, admin, connector-host]
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify version tag commit is an ancestor of origin/main
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          if ! git rev-parse --verify --quiet refs/remotes/origin/main >/dev/null; then
+            echo "::error::Could not resolve refs/remotes/origin/main to verify version tag ancestry."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$SHA" refs/remotes/origin/main; then
+            echo "::error::Tag commit $SHA is not an ancestor of refs/remotes/origin/main; refusing to publish."
+            exit 1
+          fi
+        shell: bash
+
+      - name: Resolve image tags
+        id: tags
+        env:
+          IMAGE: ${{ matrix.image }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [[ "$TAG" == *$'\n'* || "$TAG" == *$'\r'* ]] || [[ ! "$TAG" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]]; then
+            echo "::error::Invalid image tag format: must be 1-128 characters starting with an alphanumeric character and containing only [A-Za-z0-9._-]."
+            exit 1
+          fi
+          if [[ "${TAG,,}" == "latest" ]]; then
+            echo "::error::Tag :latest cannot be published manually; it is updated only from release tag pushes (vX.Y.Z)."
+            exit 1
+          fi
+          case "$TAG" in
+            v[0-9]*)
+              tagged="$(git rev-parse --verify --quiet "refs/tags/${TAG}^{commit}" || true)"
+              if [ "$tagged" != "$GITHUB_SHA" ]; then
+                echo "::error::Git tag $TAG must point at the commit being built ($GITHUB_SHA)."
+                exit 1
+              fi
+              ;;
+          esac
+          prefix="${REGISTRY}/${GITHUB_REPOSITORY,,}/${IMAGE}"
+          names=("$TAG" "sha-${GITHUB_SHA}")
+          # A release or a pushed tag moves :latest; a manual re-run of an old tag does not.
+          if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] && [[ "$EVENT" != "workflow_dispatch" ]]; then
+            names+=("latest")
+          fi
+          {
+            echo "image=${prefix}"
+            echo 'tags<<EOF'
+            for name in "${names[@]}"; do
+              echo "${prefix}:${name}"
+            done
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
+        shell: bash
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: apps/${{ matrix.image }}/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.licenses=AGPL-3.0-only
+          cache-from: type=gha,scope=public-${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=public-${{ matrix.image }}
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.tags.outputs.image }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true

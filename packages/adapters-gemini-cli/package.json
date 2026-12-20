@@ -1,0 +1,15 @@
+{
+  "name": "@checkrail-ai/adapters-gemini-cli",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Gemini CLI Client Target adapter — ~/.gemini/settings.json and skills/",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@checkrail-ai/adapters-shared": "0.1.0",
+    "@checkrail-ai/manifest-schema": "0.1.0"
+  }
+}

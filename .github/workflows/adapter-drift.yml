@@ -1,0 +1,43 @@
+# The client adapters and adapters-shared exist in two places: here, and in
+# the public CheckRail-AI/agent-census repository that backs the npm package.
+# ADR-0017 accepts that duplication; this job makes sure it stays a copy rather
+# than quietly becoming a fork.
+name: Adapter drift
+
+on:
+  push:
+    branches: [main]
+    paths: ['packages/adapters-*/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: Compare adapters against agent-census
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: checkrail
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: CheckRail-AI/agent-census
+          path: public
+          persist-credentials: false
+      - name: Diff adapter sources
+        run: |
+          status=0
+          for p in adapters-shared adapters-cursor adapters-claude-code \
+                   adapters-gemini-cli adapters-antigravity adapters-vscode adapters-copilot-cli adapters-codex adapters-opencode; do
+            if diff -ru "checkrail/packages/$p/src" "public/packages/$p/src"; then
+              echo "ok: $p"
+            else
+              echo "::error::$p has drifted from CheckRail-AI/agent-census"
+              status=1
+            fi
+          done
+          exit $status

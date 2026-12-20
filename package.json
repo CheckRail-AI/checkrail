@@ -1,0 +1,83 @@
+{
+    "name": "checkrail",
+    "private": true,
+    "license": "AGPL-3.0-only",
+    "type": "module",
+    "engines": {
+        "node": ">=24.22.1 <25"
+    },
+    "devEngines": {
+        "packageManager": {
+            "name": "npm",
+            "version": "12.2.0",
+            "onFail": "warn"
+        }
+    },
+    "workspaces": [
+        "apps/admin",
+        "apps/api",
+        "apps/connector-host",
+        "apps/desktop",
+        "apps/gateway",
+        "packages/manifest-schema",
+        "packages/adapters-shared",
+        "packages/adapters-cursor",
+        "packages/adapters-claude-code",
+        "packages/adapters-gemini-cli",
+        "packages/adapters-antigravity",
+        "packages/adapters-opencode",
+        "packages/adapters-vscode",
+        "packages/adapters-copilot-cli",
+        "packages/adapters-codex",
+        "packages/inventory-schema",
+        "packages/desktop-engine",
+        "packages/credential-broker",
+        "packages/mcp-governance"
+    ],
+    "scripts": {
+        "dev": "./scripts/dev.sh",
+        "dev:control": "./scripts/dev.sh --control",
+        "dev:apps": "turbo run dev --filter='./apps/*'",
+        "manifest:validate": "node --import tsx packages/manifest-schema/cli/validate-manifest.ts",
+        "prepare": "git config core.hooksPath .githooks || true",
+        "typecheck": "tsc --noEmit -p . && tsc --noEmit -p apps/api && tsc --noEmit -p apps/gateway && tsc --noEmit -p apps/connector-host && tsc --noEmit -p apps/admin && tsc --noEmit -p apps/desktop",
+        "test": "node --import tsx --test packages/manifest-schema/test/*.test.ts packages/adapters-shared/test/*.test.ts packages/adapters-cursor/test/*.test.ts packages/adapters-claude-code/test/*.test.ts packages/adapters-gemini-cli/test/*.test.ts packages/adapters-antigravity/test/*.test.ts packages/adapters-vscode/test/*.test.ts packages/adapters-copilot-cli/test/*.test.ts packages/adapters-codex/test/*.test.ts packages/adapters-opencode/test/*.test.ts packages/inventory-schema/test/*.test.ts packages/desktop-engine/test/*.test.ts packages/credential-broker/test/*.test.ts packages/mcp-governance/test/*.test.ts",
+        "desktop:bundle-engine": "node scripts/build-desktop-engine.mjs",
+        "desktop:prepare-sidecar": "node scripts/prepare-desktop-sidecar.mjs",
+        "seed": "./scripts/seed-local-dev.sh",
+        "bootstrap:prod": "./scripts/bootstrap-prod.sh",
+        "smoke:sync-apply": "./scripts/smoke-sync-apply.sh",
+        "smoke:local-proxy": "./scripts/smoke-local-proxy.sh",
+        "smoke:cloud-gateway": "./scripts/smoke-cloud-gateway.sh"
+    },
+    "devDependencies": {
+        "@types/node": "^25.9.2",
+        "@typescript/native": "npm:typescript@^7.0.2",
+        "esbuild": "^0.28.1",
+        "tsx": "^4.19.4",
+        "turbo": "^2.11.10",
+        "typescript": "npm:@typescript/typescript6@^6.0.2"
+    },
+    "overrides": {
+        "deepmerge-ts": "^8.0.2",
+        "effect": "^3.22.5",
+        "fast-xml-parser": "^5.12.1",
+        "mysql2": "^3.24.5",
+        "next": "^16.4.6",
+        "cross-spawn@^7.0.0": "^7.1.2",
+        "ws@^8.0.0": "^8.23.1",
+        "@modelcontextprotocol/sdk@^1.0.0": "1.32.2",
+        "zod@^4.0.0": "^4.6.7",
+        "@activecampaign/postmark-mcp@2.1.1": {
+            "zod": "^4.6.7"
+        }
+    },
+    "allowScripts": {
+        "prisma@7.10.1": true,
+        "@prisma/engines@7.10.1": true,
+        "esbuild@0.28.2": true,
+        "esbuild@0.25.12": true,
+        "fsevents": false,
+        "@primno/dpapi": false
+    }
+}

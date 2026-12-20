@@ -1,0 +1,79 @@
+name: admin
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/admin/**'
+      - 'apps/api/**'
+      - 'packages/manifest-schema/**'
+      - 'packages/credential-broker/**'
+      - 'packages/mcp-governance/**'
+      - 'packages/inventory-schema/**'
+      - 'packages/adapters-*/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/admin.yml'
+      - '!**/*.md'
+  pull_request:
+    paths:
+      - 'apps/admin/**'
+      - 'apps/api/**'
+      - 'packages/manifest-schema/**'
+      - 'packages/credential-broker/**'
+      - 'packages/mcp-governance/**'
+      - 'packages/inventory-schema/**'
+      - 'packages/adapters-*/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/admin.yml'
+      - '!**/*.md'
+
+concurrency:
+  # One group per commit on main, so every merged commit gets a result. PR runs
+  # are disposable.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: mcpe
+          POSTGRES_PASSWORD: mcpe
+          POSTGRES_DB: mcpe
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U mcpe"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://mcpe:mcpe@localhost:5433/mcpe?schema=public
+      BETTER_AUTH_SECRET: ci-better-auth-secret-0000000000000000
+      BETTER_AUTH_URL: http://localhost:3001
+      DEVICE_JWT_SECRET: ci-device-secret-0000000000000000
+      ADMIN_ORIGIN: http://localhost:3000
+      NEXT_PUBLIC_API_URL: http://localhost:3001
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm i -g npm@12.2.0
+      - run: npm ci
+      - run: npm -w @checkrail-ai/api run db:generate
+      - run: npm -w @checkrail-ai/api run db:deploy
+      - run: npm -w @checkrail-ai/admin run build
+      - run: npm -w @checkrail-ai/api test

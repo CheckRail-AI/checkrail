@@ -1,0 +1,9 @@
+#!/bin/sh
+# Installed by `npm install` (root "prepare" script). Skip once with --no-verify.
+# Same suites CI runs, minus cargo and the admin build. The API tests need a migrated
+# Postgres at DATABASE_URL (see TEST.md); without one they fail and the push stops.
+set -e
+npm run --silent typecheck
+npm test
+npm -w @checkrail-ai/api test
+npm -w @checkrail-ai/gateway test

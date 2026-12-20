@@ -1,0 +1,27 @@
+{
+  "name": "@checkrail-ai/desktop-engine",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "description": "Packaged desktop engine for managed configuration apply and inventory",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "node --import tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@checkrail-ai/adapters-claude-code": "0.1.0",
+    "@checkrail-ai/adapters-codex": "0.1.0",
+    "@checkrail-ai/adapters-copilot-cli": "0.1.0",
+    "@checkrail-ai/adapters-cursor": "0.1.0",
+    "@checkrail-ai/adapters-antigravity": "0.1.0",
+    "@checkrail-ai/adapters-gemini-cli": "0.1.0",
+    "@checkrail-ai/adapters-opencode": "0.1.0",
+    "@checkrail-ai/adapters-vscode": "0.1.0",
+    "@checkrail-ai/adapters-shared": "0.1.0",
+    "@checkrail-ai/inventory-schema": "0.1.0",
+    "@checkrail-ai/manifest-schema": "0.1.0"
+  }
+}

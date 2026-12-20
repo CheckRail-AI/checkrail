@@ -1,0 +1,37 @@
+name: typecheck
+
+# No path filter: a type change in any package can break any app, and the
+# whole check runs in a few seconds.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  # One group per commit on main, so every merged commit gets a result. PR runs
+  # are disposable.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  typecheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # prisma.config.ts requires it; generate never connects.
+      DATABASE_URL: postgresql://unused:unused@localhost:5432/unused
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm i -g npm@12.2.0
+      - run: npm ci
+      - run: npm -w @checkrail-ai/api run db:generate
+      - run: npm run typecheck

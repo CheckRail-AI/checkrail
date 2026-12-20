@@ -1,0 +1,25 @@
+{
+  "name": "@checkrail-ai/inventory-schema",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Device inventory snapshot types, validation, and drift detection",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@checkrail-ai/adapters-claude-code": "*",
+    "@checkrail-ai/adapters-codex": "*",
+    "@checkrail-ai/adapters-copilot-cli": "*",
+    "@checkrail-ai/adapters-cursor": "*",
+    "@checkrail-ai/adapters-antigravity": "*",
+    "@checkrail-ai/adapters-gemini-cli": "*",
+    "@checkrail-ai/adapters-opencode": "*",
+    "@checkrail-ai/adapters-vscode": "*",
+    "@checkrail-ai/adapters-shared": "*",
+    "@checkrail-ai/manifest-schema": "*",
+    "toml-eslint-parser": "1.0.3",
+    "zod": "^4.6.7"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "name": "@checkrail-ai/mcp-governance",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "description": "Deterministic MCP governance shared by the API, gateway and desktop engine: tool catalog capture (ADR-0015) and tool policy (ADR-0021)",
+  "exports": {
+    ".": "./src/index.ts",
+    "./catalog-store": "./src/catalog-store.ts",
+    "./policy-store": "./src/policy-store.ts",
+    "./policy": "./src/policy.ts",
+    "./api-key": "./src/api-key.ts"
+  },
+  "scripts": {
+    "test": "node --import tsx --test test/*.test.ts"
+  }
+}

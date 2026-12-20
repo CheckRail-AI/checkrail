@@ -1,0 +1,29 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: checkrail-postgres
+    environment:
+      POSTGRES_USER: mcpe
+      POSTGRES_PASSWORD: mcpe
+      POSTGRES_DB: mcpe
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:5433:5432"
+    volumes:
+      - checkrail-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mcpe -d mcpe"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Dev-only mail catcher: the API sends to SMTP :1025, read the inbox
+  # at http://localhost:8025. Never part of a deployed stack.
+  mailpit:
+    image: axllent/mailpit:v1.31.4
+    container_name: checkrail-mailpit
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:1025:1025"
+      - "${BIND_ADDR:-127.0.0.1}:8025:8025"
+
+volumes:
+  checkrail-pgdata:

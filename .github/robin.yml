@@ -1,0 +1,33 @@
+# Repo config for robin-review. Read from the PR base branch.
+# https://github.com/antongulin/robin/blob/main/docs/ADVANCED.md
+
+# Agent reviews fail on Gemini: every run gets HTTP 400 on turn 2, then falls
+# back to a diff-only review. Robin drops the thought signature from tool calls
+# when it replays them. If that is fixed upstream, turn this back on with
+# agent-mode: auto and agent-max-turns: 20 (the default 40 is too long here).
+agent-mode: "off"
+max-diff-size: 500000
+max-comments: 10
+json-response-mode: true
+
+# Lockfiles, dist/, node_modules/, and minified assets are already skipped.
+skip-paths:
+  # Generated. Review schema.prisma and migrations, not the client.
+  - "apps/api/src/generated/**"
+  - "**/next-env.d.ts"
+  - "**/*.tsbuildinfo"
+  # Tauri / sidecar build output
+  - "apps/desktop/src-tauri/gen/**"
+  - "apps/desktop/src-tauri/resources/**"
+  - "apps/desktop/src-tauri/binaries/**"
+  # Pixels and fonts. A binary diff is not a code review.
+  - "**/*.png"
+  - "**/*.jpg"
+  - "**/*.jpeg"
+  - "**/*.gif"
+  - "**/*.webp"
+  - "**/*.ico"
+  - "**/*.woff"
+  - "**/*.woff2"
+  # Release notes.
+  - "CHANGELOG.md"

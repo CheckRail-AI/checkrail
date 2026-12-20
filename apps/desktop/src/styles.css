@@ -1,0 +1,624 @@
+:root {
+  --primary: #00e5ff;
+  --primary-foreground: #03101d;
+  --background: #03101d;
+  --foreground: #f0f6ff;
+  --card: #061726;
+  --muted: #c1d1db;
+  --muted-bg: #0d273a;
+  --border: rgba(0, 229, 255, 0.15);
+  --success: #00f0ff;
+  --success-bg: rgba(0, 240, 255, 0.1);
+  --warning: #fbbf24;
+  --warning-bg: rgba(251, 191, 36, 0.1);
+  --destructive: #f87171;
+  --destructive-bg: rgba(248, 113, 113, 0.1);
+  --radius: 12px;
+  
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  font-size: 14px;
+  color: var(--foreground);
+  background: var(--background);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background-color: var(--background);
+  color: var(--foreground);
+}
+
+.shell {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 1.5rem;
+  position: relative;
+  overflow: hidden;
+}
+
+/* Premium background glow effects */
+.shell::before {
+  content: '';
+  position: absolute;
+  top: 1/4;
+  left: 1/4;
+  width: 250px;
+  height: 250px;
+  background: rgba(0, 229, 255, 0.05);
+  filter: blur(80px);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.app-shell {
+  min-height: 100vh;
+  display: grid;
+  grid-template-rows: auto auto 1fr auto;
+  background: var(--background);
+}
+
+.app-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 1.25rem 1.5rem 1rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--card);
+}
+
+.app-header h1, h1, h2, h3 {
+  font-family: 'Outfit', sans-serif;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+}
+
+.app-header h1 {
+  font-size: 1.1rem;
+  margin: 0;
+  color: #ffffff;
+}
+
+.app-subtitle {
+  font-size: 0.78rem;
+  color: var(--muted);
+  opacity: 0.8;
+  margin: 0.2rem 0 0;
+}
+
+.tab-bar {
+  display: flex;
+  gap: 0.35rem;
+  padding: 0.5rem 1.5rem 0;
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+}
+
+.tab {
+  padding: 0.5rem 1rem;
+  border: none;
+  border-radius: 8px 8px 0 0;
+  background: transparent;
+  color: var(--muted);
+  font-family: 'Outfit', sans-serif;
+  font-size: 0.9rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 0.2s, background-color 0.2s, box-shadow 0.2s;
+}
+
+.tab:hover {
+  color: var(--foreground);
+  background: rgba(0, 229, 255, 0.04);
+}
+
+.tab.active {
+  background: var(--background);
+  color: var(--primary);
+  font-weight: 600;
+  box-shadow: inset 0 -2px 0 var(--primary), 0 4px 12px rgba(0, 229, 255, 0.08);
+}
+
+.app-content {
+  padding: 1.25rem 1.5rem;
+  overflow: auto;
+}
+
+/* Custom glowing scrollbars */
+.app-content::-webkit-scrollbar {
+  width: 6px;
+}
+.app-content::-webkit-scrollbar-track {
+  background: transparent;
+}
+.app-content::-webkit-scrollbar-thumb {
+  background: rgba(0, 229, 255, 0.15);
+  border-radius: 99px;
+}
+.app-content::-webkit-scrollbar-thumb:hover {
+  background: var(--primary);
+}
+
+.app-footer {
+  padding: 0.75rem 1.5rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.75rem;
+  color: var(--muted);
+  background: var(--card);
+  opacity: 0.9;
+}
+
+.card {
+  background: var(--card);
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  padding: 1.5rem;
+  display: grid;
+  gap: 1rem;
+}
+
+.card.wide {
+  width: 100%;
+  max-width: 420px;
+}
+
+.panel {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.panel-section {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1.25rem;
+  display: grid;
+  gap: 0.75rem;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.03);
+}
+
+.panel-section h2 {
+  font-size: 0.98rem;
+  margin: 0;
+  color: var(--foreground);
+}
+
+.panel-section h3 {
+  font-size: 0.88rem;
+  margin: 0;
+  color: var(--muted);
+}
+
+.secret-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.85rem;
+}
+
+.secret-list li {
+  display: grid;
+  gap: 0.4rem;
+}
+
+h1 {
+  font-size: 1.25rem;
+  margin: 0;
+  color: var(--foreground);
+}
+
+p {
+  margin: 0;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.muted {
+  color: var(--muted);
+}
+
+label {
+  display: grid;
+  gap: 0.35rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+label.checkbox {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-weight: 400;
+  cursor: pointer;
+  color: var(--foreground);
+}
+
+input[type='text'],
+input[type='password'],
+input[type='url'],
+input:not([type]) {
+  padding: 0.6rem 0.75rem;
+  background: var(--background);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 0.95rem;
+  width: 100%;
+  font-family: 'Inter', sans-serif;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+input[type='text']:focus,
+input[type='password']:focus,
+input[type='url']:focus,
+input:not([type]):focus {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 10px rgba(0, 229, 255, 0.2);
+}
+
+button {
+  padding: 0.6rem 1.1rem;
+  border: none;
+  border-radius: 8px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-family: 'Outfit', sans-serif;
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.2s, box-shadow 0.2s, transform 0.1s;
+}
+
+button:hover:not(:disabled) {
+  background: #00f0ff;
+  box-shadow: 0 0 12px rgba(0, 229, 255, 0.3);
+  transform: translateY(-1px);
+}
+
+button:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+  transform: none;
+  box-shadow: none;
+}
+
+button.secondary {
+  background: var(--muted-bg);
+  color: var(--foreground);
+  border: 1px solid rgba(0, 229, 255, 0.1);
+}
+
+button.secondary:hover:not(:disabled) {
+  background: #11364d;
+  box-shadow: none;
+  color: #ffffff;
+}
+
+button.ghost {
+  background: transparent;
+  color: var(--primary);
+  padding: 0.4rem 0.6rem;
+}
+button.ghost:hover:not(:disabled) {
+  background: rgba(0, 229, 255, 0.08);
+  box-shadow: none;
+}
+
+.row {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.row.spread {
+  justify-content: space-between;
+}
+
+.error {
+  color: var(--destructive);
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+.callout {
+  padding: 0.85rem 1rem;
+  border-radius: 8px;
+  font-size: 0.88rem;
+  border: 1px solid transparent;
+}
+
+.callout.warn {
+  background: var(--warning-bg);
+  border-color: rgba(251, 191, 36, 0.15);
+  color: #fbd38d;
+}
+
+.pill {
+  padding: 0.25rem 0.75rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+  letter-spacing: 0.5px;
+}
+
+.pill.ok {
+  background: var(--success-bg);
+  border: 1px solid rgba(0, 240, 255, 0.15);
+  color: var(--success);
+}
+
+.pill.warn {
+  background: var(--warning-bg);
+  border: 1px solid rgba(251, 191, 36, 0.15);
+  color: var(--warning);
+}
+
+.pill.bad {
+  background: var(--destructive-bg);
+  border: 1px solid rgba(248, 113, 113, 0.15);
+  color: var(--destructive);
+}
+
+.pill.neutral {
+  background: var(--muted-bg);
+  border: 1px solid rgba(0, 229, 255, 0.08);
+  color: var(--muted);
+}
+
+dl {
+  margin: 0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.5rem 1.25rem;
+}
+
+dt {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+dd {
+  margin: 0;
+  color: var(--foreground);
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.85rem;
+  color: var(--primary);
+}
+
+.center {
+  place-items: center;
+}
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 0.85rem;
+}
+
+.stat-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1rem;
+  background: var(--card);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+}
+
+.stat-card .value {
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: var(--primary);
+  font-family: 'Outfit', sans-serif;
+}
+
+.stat-card .label {
+  font-size: 0.78rem;
+  color: var(--muted);
+  margin-top: 0.2rem;
+}
+
+.sparkline {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 48px;
+}
+
+.sparkline-bar {
+  flex: 1;
+  min-width: 4px;
+  background: var(--primary);
+  border-radius: 2px 2px 0 0;
+  opacity: 0.85;
+  box-shadow: 0 0 6px rgba(0, 229, 255, 0.4);
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.data-table th,
+.data-table td {
+  text-align: left;
+  padding: 0.6rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.data-table th {
+  color: var(--muted);
+  font-weight: 600;
+  font-family: 'Outfit', sans-serif;
+  letter-spacing: 0.5px;
+}
+
+.data-table td {
+  color: var(--foreground);
+}
+
+details.bundle {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.75rem 1rem;
+  background: var(--card);
+}
+
+details.bundle summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-family: 'Outfit', sans-serif;
+  color: var(--foreground);
+  outline: none;
+  transition: color 0.2s;
+}
+
+details.bundle summary:hover {
+  color: var(--primary);
+}
+
+details.bundle[open] summary {
+  margin-bottom: 0.75rem;
+  color: var(--primary);
+}
+
+.preset-group {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.preset-group button {
+  padding: 0.4rem 0.8rem;
+  font-size: 0.82rem;
+}
+
+.preset-group button.active {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.preset-group button.secondary.active {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+ul.compact {
+  margin: 0.5rem 0 0;
+  padding-left: 1.25rem;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+/* ponytail: custom professional Light theme variables override to support dynamic light mode */
+.light {
+  --background: #f4f7fa;
+  --foreground: #0c1a2c;
+  --card: #ffffff;
+  --muted: #5c7c8c;
+  --muted-bg: #e2ecf2;
+  --border: rgba(0, 150, 199, 0.18);
+  --primary: #0096c7;
+  --primary-foreground: #ffffff;
+  --success: #0096c7;
+  --success-bg: rgba(0, 150, 199, 0.1);
+  --warning: #b45309;
+  --warning-bg: rgba(180, 83, 9, 0.1);
+  --destructive: #dc2626;
+  --destructive-bg: rgba(220, 38, 38, 0.1);
+}
+
+/* Fix background gradients/glassmorphism for Light Mode */
+.light .shell::before,
+.light .shell::after {
+  opacity: 0.15 !important;
+}
+
+.light .tabs-container {
+  background: var(--muted-bg);
+}
+
+.light .tab-btn {
+  color: var(--muted);
+}
+
+.light .tab-btn.active {
+  color: var(--primary);
+  background: var(--card);
+}
+
+.light .device-grid,
+.light .card,
+.light .configuration-screen,
+.light .usage-screen,
+.light .settings-screen {
+  background-color: var(--card);
+  color: var(--foreground);
+  box-shadow: 0 4px 12px rgba(12, 26, 44, 0.04);
+}
+
+.light input[type='text'],
+.light input[type='password'],
+.light input[type='url'],
+.light input:not([type]) {
+  background: #ffffff;
+  border-color: rgba(0, 150, 199, 0.3);
+}
+
+.light button.secondary:hover:not(:disabled) {
+  background: #e2ecf2;
+  color: var(--foreground);
+}
+
+/* Theme Toggle Button Specific Style Overrides to override global button styles */
+.theme-toggle-desktop button {
+  padding: 0 !important;
+  margin: 0 !important;
+  height: 24px !important;
+  width: 24px !important;
+  font-size: 1px !important; /* prevent font metrics from altering block layout */
+  background: transparent !important;
+  box-shadow: none !important;
+  transform: none !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  border-radius: 6px !important;
+  border: none !important;
+}
+
+.theme-toggle-desktop button:hover:not(:disabled) {
+  background: rgba(0, 229, 255, 0.08) !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+
+.theme-toggle-desktop button.active {
+  background: var(--primary) !important;
+  color: var(--primary-foreground) !important;
+}
+
+.light .theme-toggle-desktop button:hover:not(:disabled) {
+  background: rgba(0, 150, 199, 0.08) !important;
+}

@@ -1,0 +1,191 @@
+# Self-hosted deployment
+#
+# Customer runs full stack in their VPC. Free, no license key (ADR-0026).
+# Default proxy mode for self_hosted orgs: local_proxy
+#
+# Required in .env (no defaults for secrets):
+#   POSTGRES_PASSWORD, BETTER_AUTH_SECRET, BETTER_AUTH_URL, DEVICE_JWT_SECRET,
+#   MCP_OAUTH_PRIVATE_KEY, MCP_OAUTH_KID, CHECKRAIL_ORG_SLUG
+#
+# Published ports bind to 127.0.0.1 by default (override with BIND_ADDR) so Docker
+# does not bypass host firewalls (UFW) or allow direct X-Forwarded-For spoofing.
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-mcpe}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-mcpe}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-mcpe} -d ${POSTGRES_DB:-mcpe}']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    image: ${CHECKRAIL_IMAGE_REGISTRY:-ghcr.io/checkrail-ai/checkrail}/api:${CHECKRAIL_VERSION:-v0.1.0} # x-release-please-version
+    restart: unless-stopped
+    build:
+      context: ../..
+      dockerfile: apps/api/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      # When DATABASE_URL is empty, docker-entrypoint.sh builds it from POSTGRES_* and URL-encodes POSTGRES_PASSWORD.
+      DATABASE_URL: ${DATABASE_URL:-}
+      POSTGRES_USER: ${POSTGRES_USER:-mcpe}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-mcpe}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:?set BETTER_AUTH_URL}
+      DEVICE_JWT_SECRET: ${DEVICE_JWT_SECRET:?set DEVICE_JWT_SECRET}
+      MCP_OAUTH_PRIVATE_KEY: ${MCP_OAUTH_PRIVATE_KEY:?set MCP_OAUTH_PRIVATE_KEY}
+      MCP_OAUTH_KID: ${MCP_OAUTH_KID:?set MCP_OAUTH_KID}
+      DEPLOYMENT_MODE: self_hosted
+      # The one org this install serves; employees type it at device login.
+      CHECKRAIL_ORG_SLUG: ${CHECKRAIL_ORG_SLUG:-}
+      # Reverse proxies in front of the api that append to X-Forwarded-For (your ingress = 1; none = 0).
+      TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-1}
+      ADMIN_ORIGIN: ${ADMIN_ORIGIN:-http://localhost:3000}
+      # Public HTTPS gateway URL; enables the Org endpoint for hosted AI tools.
+      GATEWAY_URL: ${GATEWAY_URL:-}
+      # Optional internal URL where the API reaches the gateway directly; defaults to GATEWAY_URL.
+      GATEWAY_INTERNAL_URL: ${GATEWAY_INTERNAL_URL:-}
+      # Credential broker KEK you hold (ADR-0020); same value on the gateway. Empty = linking off.
+      CHECKRAIL_CREDENTIAL_KEK: ${CHECKRAIL_CREDENTIAL_KEK:-}
+      # Hosted connectors (ADR-0027): connector-host's public HTTPS origin; empty = not offered.
+      CONNECTOR_HOST_URL: ${CONNECTOR_HOST_URL:-}
+      # AI Assist (ADR-0030): TypeSafe risk signals and catalog rerank. Empty = manual fallbacks.
+      TYPESAFE_API_KEY: ${TYPESAFE_API_KEY:-}
+      # Optional "Continue with Google" OAuth client (set both or neither).
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      # Email: invitations and sign-in links. Empty SMTP_HOST = no email; links are copied from the console.
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      BLOB_BACKEND: ${BLOB_BACKEND:-local}
+      BLOB_LOCAL_ROOT: /data/blobs
+      BLOB_SIGNING_SECRET: ${BLOB_SIGNING_SECRET:-}
+      BLOB_S3_BUCKET: ${BLOB_S3_BUCKET:-}
+      BLOB_S3_REGION: ${BLOB_S3_REGION:-}
+      BLOB_S3_ENDPOINT: ${BLOB_S3_ENDPOINT:-}
+      BLOB_S3_ACCESS_KEY_ID: ${BLOB_S3_ACCESS_KEY_ID:-}
+      BLOB_S3_SECRET_ACCESS_KEY: ${BLOB_S3_SECRET_ACCESS_KEY:-}
+    ports:
+      - '${BIND_ADDR:-127.0.0.1}:3001:3001'
+    volumes:
+      - blobs:/data/blobs
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+
+  gateway:
+    image: ${CHECKRAIL_IMAGE_REGISTRY:-ghcr.io/checkrail-ai/checkrail}/gateway:${CHECKRAIL_VERSION:-v0.1.0} # x-release-please-version
+    restart: unless-stopped
+    build:
+      context: ../..
+      dockerfile: apps/gateway/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    environment:
+      # ponytail: fallback keeps pre-entrypoint gateway images booting; drop once older images are retired.
+      # Newer gateway images rebuild and URL-encode DATABASE_URL from POSTGRES_* unless DATABASE_URL was set explicitly.
+      DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER:-mcpe}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-mcpe}?schema=public}
+      DATABASE_URL_EXPLICIT: ${DATABASE_URL:+1}
+      POSTGRES_USER: ${POSTGRES_USER:-mcpe}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-mcpe}
+      DEVICE_JWT_SECRET: ${DEVICE_JWT_SECRET:?set DEVICE_JWT_SECRET}
+      API_URL: http://api:3001
+      PORT: 3002
+      TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-1}
+      GATEWAY_ALLOW_LOOPBACK_UPSTREAMS: ${GATEWAY_ALLOW_LOOPBACK_UPSTREAMS:-0}
+      # Org endpoint for hosted AI tools; both empty = disabled.
+      GATEWAY_URL: ${GATEWAY_URL:-}
+      MCP_OAUTH_ISSUER: ${BETTER_AUTH_URL}/oauth/mcp
+      CHECKRAIL_CREDENTIAL_KEK: ${CHECKRAIL_CREDENTIAL_KEK:-}
+      ADMIN_ORIGIN: ${ADMIN_ORIGIN:-http://localhost:3000}
+      # Hosted connectors (ADR-0027); both empty = none.
+      CONNECTOR_HOST_URL: ${CONNECTOR_HOST_URL:-}
+      CONNECTOR_HOST_SECRET: ${CONNECTOR_HOST_SECRET:-}
+      # Per-minute rate limits; empty = the defaults in docs/self-hosting.md.
+      GATEWAY_UNAUTH_IP_RPM: ${GATEWAY_UNAUTH_IP_RPM:-}
+      GATEWAY_EXPIRED_IP_RPM: ${GATEWAY_EXPIRED_IP_RPM:-}
+      GATEWAY_METADATA_IP_RPM: ${GATEWAY_METADATA_IP_RPM:-}
+      GATEWAY_PRINCIPAL_RPM: ${GATEWAY_PRINCIPAL_RPM:-}
+      GATEWAY_ORG_RPM: ${GATEWAY_ORG_RPM:-}
+      GATEWAY_TUNNEL_UPGRADE_IP_RPM: ${GATEWAY_TUNNEL_UPGRADE_IP_RPM:-}
+      GATEWAY_MAX_TOOLS_PER_UPSTREAM: ${GATEWAY_MAX_TOOLS_PER_UPSTREAM:-}
+    ports:
+      - '${BIND_ADDR:-127.0.0.1}:3002:3002'
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3002/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+
+  admin:
+    image: ${CHECKRAIL_IMAGE_REGISTRY:-ghcr.io/checkrail-ai/checkrail}/admin:${CHECKRAIL_VERSION:-v0.1.0} # x-release-please-version
+    restart: unless-stopped
+    build:
+      context: ../..
+      dockerfile: apps/admin/Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:3001}
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      API_URL: ${API_URL:-${NEXT_PUBLIC_API_URL:-http://localhost:3001}}
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:3001}
+    ports:
+      - '${BIND_ADDR:-127.0.0.1}:3000:3000'
+
+  # Hosted connectors (ADR-0027), opt-in: docker compose --profile connectors up -d
+  # Needs public HTTPS (hosted AI tools reach it through the gateway's SSRF guard),
+  # CONNECTOR_HOST_URL set for api, gateway and here, and CONNECTOR_HOST_SECRET (32+ chars) shared by gateway and here.
+  connector-host:
+    profiles: [connectors]
+    image: ${CHECKRAIL_IMAGE_REGISTRY:-ghcr.io/checkrail-ai/checkrail}/connector-host:${CHECKRAIL_VERSION:-v0.1.0} # x-release-please-version
+    restart: unless-stopped
+    build:
+      context: ../..
+      dockerfile: apps/connector-host/Dockerfile
+    environment:
+      PORT: 3003
+      CONNECTOR_HOST_URL: ${CONNECTOR_HOST_URL:-}
+      CONNECTOR_HOST_SECRET: ${CONNECTOR_HOST_SECRET:-}
+    ports:
+      - '${BIND_ADDR:-127.0.0.1}:3003:3003'
+
+volumes:
+  pgdata:
+  blobs:

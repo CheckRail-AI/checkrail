@@ -1,0 +1,206 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://checkrail.ai/schema/v1/bundle.schema.json",
+  "title": "Bundle (checkrail/v1)",
+  "description": "Canonical Bundle representation: MCP server definitions plus references to published SkillPackVersions (ADR-0002, ADR-0007).",
+  "type": "object",
+  "properties": {
+    "apiVersion": { "const": "checkrail/v1" },
+    "kind": { "const": "Bundle" },
+    "metadata": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Stable slug within the Organization catalog",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+        },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 2000 }
+      },
+      "required": ["name"],
+      "additionalProperties": false
+    },
+    "spec": {
+      "type": "object",
+      "properties": {
+        "clientTargets": {
+          "type": "array",
+          "items": {
+            "enum": ["cursor", "claude-code", "gemini-cli", "antigravity", "vscode", "copilot-cli", "codex", "opencode"]
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "mcpServers": {
+          "type": "array",
+          "items": {
+            "if": { "type": "object", "required": ["connectorRef"] },
+            "then": { "$ref": "#/$defs/connectorRef" },
+            "else": { "$ref": "#/$defs/mcpServer" }
+          }
+        },
+        "skillPackRefs": {
+          "type": "array",
+          "items": { "$ref": "skill-pack-ref.schema.json" }
+        },
+        "skills": false
+      },
+      "required": ["clientTargets"],
+      "additionalProperties": false
+    }
+  },
+  "required": ["apiVersion", "kind", "metadata", "spec"],
+  "additionalProperties": false,
+  "$defs": {
+    "keychainRef": {
+      "type": "string",
+      "description": "Reference to a non-reserved user keychain secret (ADR-0003)",
+      "pattern": "^\\$\\{KEYCHAIN:[A-Za-z0-9_.-]+\\}$",
+      "not": {
+        "pattern": "^\\$\\{KEYCHAIN:(?:[Rr][Ee][Ff][Rr][Ee][Ss][Hh]_[Tt][Oo][Kk][Ee][Nn]|[Aa][Cc][Cc][Ee][Ss][Ss]_[Tt][Oo][Kk][Ee][Nn]|[Dd][Ee][Vv][Ii][Cc][Ee]_[Tt][Oo][Kk][Ee][Nn]|[Pp][Rr][Oo][Xx][Yy]_[Tt][Oo][Kk][Ee][Nn]|[Cc][Hh][Ee][Cc][Kk][Rr][Aa][Ii][Ll]_.*)\\}$"
+      }
+    },
+    "connectorRef": {
+      "type": "object",
+      "description": "A reference to an org-level remote MCP server (a Connector, ADR-0022). Sync resolves it to the connector's definition before rendering.",
+      "properties": {
+        "connectorRef": {
+          "type": "string",
+          "description": "The connector's slug",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+        },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "clientTargets": {
+          "type": "array",
+          "description": "Client Targets for this server; defaults at runtime to bundle spec.clientTargets",
+          "items": {
+            "enum": ["cursor", "claude-code", "gemini-cli", "antigravity", "vscode", "copilot-cli", "codex", "opencode"]
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        }
+      },
+      "required": ["connectorRef"],
+      "additionalProperties": false
+    },
+    "mcpServer": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Stable slug within the bundle",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+        },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "transport": { "enum": ["stdio", "sse", "http"] },
+        "clientTargets": {
+          "type": "array",
+          "description": "Client Targets for this server; defaults at runtime to bundle spec.clientTargets",
+          "items": {
+            "enum": ["cursor", "claude-code", "gemini-cli", "antigravity", "vscode", "copilot-cli", "codex", "opencode"]
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "command": { "type": "string", "minLength": 1 },
+        "args": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "url": {
+          "type": "string",
+          "description": "Upstream URL (not proxy URL)",
+          "pattern": "^https?://"
+        },
+        "proxy": {
+          "type": "boolean",
+          "description": "When false, the server is rendered with its direct upstream URL and bypasses the cloud gateway / local proxy (no usage metering or policy). Remote transports only. Default true.",
+          "default": true
+        },
+        "env": {
+          "type": "object",
+          "description": "Values must be keychain references — raw secrets are rejected (ADR-0003)",
+          "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+          "additionalProperties": { "$ref": "#/$defs/keychainRef" }
+        },
+        "auth": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": { "type": { "const": "none" } },
+              "required": ["type"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": { "const": "oauth" },
+                "scopes": {
+                  "type": "array",
+                  "items": { "type": "string", "minLength": 1 },
+                  "uniqueItems": true
+                }
+              },
+              "required": ["type"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": { "const": "static_headers" },
+                "headers": {
+                  "type": "object",
+                  "minProperties": 1,
+                  "propertyNames": {
+                    "pattern": "^[!#$%&'*+\\-.^_`|~0-9A-Za-z]+$",
+                    "maxLength": 128
+                  },
+                  "additionalProperties": { "$ref": "#/$defs/keychainRef" }
+                }
+              },
+              "required": ["type", "headers"],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": ["id", "transport"],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": { "transport": { "const": "stdio" } },
+            "required": ["transport"]
+          },
+          "then": {
+            "required": ["command"],
+            "properties": { "url": false, "auth": false, "proxy": { "const": true } }
+          }
+        },
+        {
+          "if": {
+            "properties": { "transport": { "enum": ["sse", "http"] } },
+            "required": ["transport"]
+          },
+          "then": {
+            "required": ["url"],
+            "properties": { "command": false, "args": false }
+          }
+        },
+        {
+          "$comment": "static_headers are injected by the gateway/local proxy; a direct (proxy: false) server would get no credentials, and writing them into client config would put secrets on disk (ADR-0003).",
+          "if": {
+            "properties": { "proxy": { "const": false } },
+            "required": ["proxy"]
+          },
+          "then": {
+            "properties": {
+              "auth": { "properties": { "type": { "enum": ["none", "oauth"] } } }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

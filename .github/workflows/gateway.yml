@@ -1,0 +1,61 @@
+name: gateway
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/gateway/**'
+      - 'apps/connector-host/**' # hosted connectors (ADR-0027)
+      - 'apps/api/prisma/**' # gateway reads the API's Prisma schema
+      - 'packages/manifest-schema/**'
+      - 'packages/credential-broker/**'
+      - 'packages/mcp-governance/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/gateway.yml'
+      - '!**/*.md'
+  pull_request:
+    paths:
+      - 'apps/gateway/**'
+      - 'apps/connector-host/**' # hosted connectors (ADR-0027)
+      - 'apps/api/prisma/**' # gateway reads the API's Prisma schema
+      - 'packages/manifest-schema/**'
+      - 'packages/credential-broker/**'
+      - 'packages/mcp-governance/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/gateway.yml'
+      - '!**/*.md'
+
+concurrency:
+  # One group per commit on main, so every merged commit gets a result. PR runs
+  # are disposable.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # env.ts requires both at import; the tests never connect to Postgres.
+      DATABASE_URL: postgresql://unused:unused@localhost:5432/unused
+      DEVICE_JWT_SECRET: ci-device-secret-0000000000000000
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm i -g npm@12.2.0
+      - run: npm ci
+      - run: npm -w @checkrail-ai/api run db:generate
+      - run: npm -w @checkrail-ai/gateway test
+      - run: npm -w @checkrail-ai/connector-host test
+      - run: npm -w @checkrail-ai/credential-broker test
+      - run: npm -w @checkrail-ai/mcp-governance test

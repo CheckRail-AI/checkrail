@@ -1,0 +1,15 @@
+{
+  "name": "@checkrail-ai/adapters-vscode",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "VS Code platform adapter — mcp.json (servers) and ~/.copilot/skills/",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@checkrail-ai/adapters-shared": "0.1.0",
+    "@checkrail-ai/manifest-schema": "0.1.0"
+  }
+}
