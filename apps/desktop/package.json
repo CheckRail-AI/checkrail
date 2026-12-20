@@ -17,7 +17,7 @@
     "icon": "node scripts/make-icon-source.mjs && tauri icon icon-source.png"
   },
   "dependencies": {
-    "@tauri-apps/api": "^2.5.0",
+    "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-opener": "^2.2.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
