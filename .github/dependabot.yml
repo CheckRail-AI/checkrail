@@ -10,6 +10,11 @@ updates:
     commit-message:
       prefix: "ci"
       include: "scope"
+    # One weekly PR per ecosystem for minor/patch bumps; majors still come one by one.
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
 
   - package-ecosystem: npm
     directory: /
@@ -24,6 +29,14 @@ updates:
       # whose Context types clash. Lift once the MCP SDK accepts the new major.
       - dependency-name: hono
         update-types: ["version-update:semver-major"]
+      # Types track the Node major the code runs on (CI, engines, images), not the latest.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+    # One weekly PR per ecosystem for minor/patch bumps; majors still come one by one.
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
 
   - package-ecosystem: cargo
     directory: /apps/desktop/src-tauri
@@ -33,6 +46,12 @@ updates:
     commit-message:
       prefix: "chore"
       include: "scope"
+    # Patch bumps only: Dependabot calls 0.x -> 0.(x+1) "minor", but for a 0.x crate
+    # that is a breaking release (rand 0.8 -> 0.10), so minors stay one PR each.
+    groups:
+      patch:
+        patterns: ["*"]
+        update-types: ["patch"]
 
   - package-ecosystem: docker
     directory: /apps/api
