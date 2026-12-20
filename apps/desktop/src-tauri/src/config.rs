@@ -167,7 +167,7 @@ fn write_json_private<T: Serialize>(path: &PathBuf, value: &T) -> Result<(), Str
     }
     let json = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
     let seq = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let rand_suffix: u64 = rand::RngCore::next_u64(&mut rand::rngs::OsRng);
+    let rand_suffix: u64 = getrandom::u64().map_err(|e| format!("OS random source: {e}"))?;
     let tmp = path.with_extension(format!(
         "json.tmp.{}.{seq}.{rand_suffix:016x}",
         std::process::id()

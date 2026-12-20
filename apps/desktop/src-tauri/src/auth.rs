@@ -2,7 +2,6 @@
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
-use rand::RngCore;
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -22,7 +21,7 @@ const ERROR_HTML: &str = "<!doctype html><html><head><meta charset=\"utf-8\"><ti
 
 fn random_b64url(bytes: usize) -> String {
     let mut buf = vec![0u8; bytes];
-    rand::thread_rng().fill_bytes(&mut buf);
+    getrandom::fill(&mut buf).expect("OS random source");
     URL_SAFE_NO_PAD.encode(buf)
 }
 

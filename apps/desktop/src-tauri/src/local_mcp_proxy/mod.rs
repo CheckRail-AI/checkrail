@@ -11,7 +11,6 @@ pub use events::EventBatcher;
 pub use upstream::{parse_upstream_servers, UpstreamPool, UpstreamServer};
 
 use base64::Engine as _;
-use rand::RngCore;
 use server::{build_router, ProxySharedState};
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -21,7 +20,7 @@ use crate::config::{self, ProxyState};
 
 pub fn generate_proxy_token() -> String {
     let mut bytes = [0u8; 32];
-    rand::rngs::OsRng.fill_bytes(&mut bytes);
+    getrandom::fill(&mut bytes).expect("OS random source");
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
 

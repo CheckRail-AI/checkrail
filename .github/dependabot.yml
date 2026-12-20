@@ -19,6 +19,11 @@ updates:
     commit-message:
       prefix: "chore"
       include: "scope"
+    ignore:
+      # @modelcontextprotocol/* still require hono ^4: a hono major installs two copies
+      # whose Context types clash. Lift once the MCP SDK accepts the new major.
+      - dependency-name: hono
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: cargo
     directory: /apps/desktop/src-tauri
