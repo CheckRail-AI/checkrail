@@ -12,11 +12,11 @@
     "test": "node --import tsx --test test/*.test.ts"
   },
   "dependencies": {
-    "@hono/node-server": "^2.1.11",
-    "@modelcontextprotocol/client": "^2.0.0",
+    "@hono/node-server": "^2.1.13",
+    "@modelcontextprotocol/client": "^2.5.0",
     "@modelcontextprotocol/hono": "^2.0.0",
     "@modelcontextprotocol/node": "^2.0.0",
-    "@modelcontextprotocol/server": "^2.0.0",
+    "@modelcontextprotocol/server": "^2.5.0",
     "@modelcontextprotocol/server-legacy": "^2.0.0",
     "@prisma/adapter-pg": "^7.8.0",
     "@prisma/client": "^7.8.0",
@@ -24,7 +24,7 @@
     "@checkrail-ai/mcp-governance": "*",
     "@checkrail-ai/manifest-schema": "*",
     "dotenv": "^16.5.0",
-    "hono": "^4.13.19",
+    "hono": "^4.13.27",
     "jose": "^6.3.1",
     "pg": "^8.16.0",
     "undici": "^7.30.1",
