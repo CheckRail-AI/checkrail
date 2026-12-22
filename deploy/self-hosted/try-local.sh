@@ -6,13 +6,16 @@
 #   ./try-local.sh --down   # stop stack and remove local evaluation volumes + .env.try
 set -euo pipefail
 
+INVOKED_AS="$0"
 DIR="$(cd "$(dirname "$0")" && pwd)"
+SCRIPT_PATH="$DIR/$(basename "$0")"
 cd "$DIR"
 
 PROJECT="checkrail-try"
 ENV_FILE="$DIR/.env.try"
 ADMIN_EMAIL="${TRY_ADMIN_EMAIL:-admin@demo.local}"
 ORG_SLUG="${TRY_ORG_SLUG:-demo}"
+CALLER_MAILPIT_PORT="${MAILPIT_PORT:-}"
 MAILPIT_PORT="${MAILPIT_PORT:-8025}"
 
 compose() {
@@ -21,7 +24,7 @@ compose() {
 
 case "${1:-}" in
   -h|--help)
-    sed -n '2,6p' "$0" | sed 's/^# \?//'
+    sed -n '2,6p' "$SCRIPT_PATH" | sed -E 's/^# ?//'
     exit 0
     ;;
   --down)
@@ -68,6 +71,12 @@ MCP_OAUTH_PRIVATE_KEY=${MCP_KEY}
 CHECKRAIL_ORG_SLUG=${ORG_SLUG}
 MAILPIT_PORT=${MAILPIT_PORT}
 EOF
+else
+  # Match what Docker Compose actually uses (shell env overrides .env.try).
+  SAVED_ORG_SLUG="$(awk -F= '$1=="CHECKRAIL_ORG_SLUG"{print $2}' "$ENV_FILE")"
+  SAVED_MAILPIT_PORT="$(awk -F= '$1=="MAILPIT_PORT"{print $2}' "$ENV_FILE")"
+  ORG_SLUG="${CHECKRAIL_ORG_SLUG:-${SAVED_ORG_SLUG:-$ORG_SLUG}}"
+  MAILPIT_PORT="${CALLER_MAILPIT_PORT:-${SAVED_MAILPIT_PORT:-$MAILPIT_PORT}}"
 fi
 
 echo "[try-local] Starting CheckRail local evaluation stack (Admin :3000, API :3001, Gateway :3002, Mailpit :${MAILPIT_PORT})..."
@@ -106,5 +115,5 @@ Open the sign-in link above in your browser to jump straight into the
 Admin Console as org owner (${ADMIN_EMAIL}).
 
 When you're done, clean up with:
-  ./try-local.sh --down
+  ${INVOKED_AS} --down
 EOF
