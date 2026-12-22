@@ -13,8 +13,8 @@ cd "$DIR"
 
 PROJECT="checkrail-try"
 ENV_FILE="$DIR/.env.try"
-ADMIN_EMAIL="${TRY_ADMIN_EMAIL:-admin@demo.local}"
-ORG_SLUG="${TRY_ORG_SLUG:-demo}"
+ADMIN_EMAIL="$(printf '%s' "${TRY_ADMIN_EMAIL:-admin@demo.local}" | tr '[:upper:]' '[:lower:]')"
+ORG_SLUG="${CHECKRAIL_ORG_SLUG:-${TRY_ORG_SLUG:-demo}}"
 CALLER_MAILPIT_PORT="${MAILPIT_PORT:-}"
 MAILPIT_PORT="${MAILPIT_PORT:-8025}"
 
@@ -29,10 +29,11 @@ case "${1:-}" in
     ;;
   --down)
     if [[ -f "$ENV_FILE" ]]; then
-      compose down -v
+      compose down -v --remove-orphans
       rm -f "$ENV_FILE"
     else
-      docker compose -p "$PROJECT" down -v 2>/dev/null || true
+      # Run outside $DIR so Compose does not load docker-compose.yml and fail on missing ${VAR:?}.
+      (cd / && docker compose -p "$PROJECT" down -v --remove-orphans)
     fi
     echo "[try-local] Stopped and removed local evaluation stack."
     exit 0
@@ -94,7 +95,7 @@ compose exec -T api node --import tsx --input-type=module -e "
     create: { id: randomUUID(), email, name: 'Demo Admin', emailVerified: true, createdAt: new Date(), updatedAt: new Date() },
   });
   await prisma.\$disconnect();
-" "$ADMIN_EMAIL"
+" -- "$ADMIN_EMAIL"
 
 compose exec -T api node --import tsx scripts/bootstrap-self-hosted-admin.ts "$ADMIN_EMAIL"
 SIGN_IN_OUT="$(compose exec -T api node --import tsx scripts/sign-in-link.ts "$ADMIN_EMAIL")"
