@@ -149,7 +149,7 @@ npm run seed                  # once: local dev credentials (needs API up — se
 
 **One command (recommended):** `npm run dev` starts Postgres, applies migrations, then API + Admin + desktop agent via [Turborepo](https://turbo.build/). Control plane only (no Rust): `npm run dev:control`.
 
-Manual bootstrap (same end state):
+Manual bootstrap (same end state, once you add the `MCP_OAUTH_PRIVATE_KEY` step in [TEST.md](./TEST.md#prerequisites)):
 
 ```bash
 docker compose up -d          # Postgres on :5433

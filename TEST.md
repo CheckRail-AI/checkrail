@@ -35,6 +35,7 @@ Or manual bootstrap:
 ```bash
 docker compose up -d
 cp apps/api/.env.example apps/api/.env
+printf 'MCP_OAUTH_PRIVATE_KEY="%s"\n' "$(openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt | awk '{printf "%s\\n", $0}')" >> apps/api/.env
 npm -w @checkrail-ai/api run db:migrate
 ```
 
@@ -57,6 +58,9 @@ or the seed and smoke scripts fail at sign-up with
 | `npm run dev:apps`            | Turbo only — use when Postgres is already up                                        |
 | `./scripts/dev.sh --no-infra` | Same as `dev:apps` but accepts `--control`                                          |
 
+
+On start, `scripts/dev.sh` (every script above except `dev:apps`) generates a P-256 `MCP_OAUTH_PRIVATE_KEY` in
+`apps/api/.env` when that file exists and the variable is missing or empty. It never replaces an existing key.
 
 First-time: run `npm run seed` in another terminal once API responds (or start with `npm run dev:control`, seed, then restart with full `npm run dev`).
 
@@ -226,8 +230,10 @@ Every smoke script signs users up directly, so the API needs `CHECKRAIL_OPEN_SIG
 They also send `Origin: $API`, so `BETTER_AUTH_URL` must be the API URL they call (`http://localhost:3001`
 by default). With `BETTER_AUTH_URL` on a tunnel, sign-up stops at `403 INVALID_ORIGIN`: Better Auth 1.7 checks
 any `Origin` on sign-up and sign-in, even without a cookie. Start the API with `BETTER_AUTH_URL=http://localhost:3001 ADMIN_ORIGIN=http://localhost:3000` for the smoke run.
-The seed and smoke scripts create their orgs through `POST /v1/signup/organization` (the console's own sign-up
-route), which needs `Origin` to equal the API's `ADMIN_ORIGIN`: they send `$ADMIN_ORIGIN` (default
+Cookie-authenticated `/v1` writes need `Origin` to equal the API's `ADMIN_ORIGIN` (403 otherwise) and
+`content-type: application/json` (415 otherwise), even with no body; only an empty `DELETE` and the multipart
+SkillPack upload skip the JSON type. The seed and smoke scripts, which also create their orgs through
+`POST /v1/signup/organization` (the console's own sign-up route), send `$ADMIN_ORIGIN` (default
 `http://localhost:3000`), so set `ADMIN_ORIGIN` for the script when the API uses another one. Better Auth's
 `/api/auth/organization/create` answers 404 over HTTP in every environment, `CHECKRAIL_OPEN_SIGNUP` included.
 With `CHECKRAIL_OPEN_SIGNUP=1` that route's per-IP cap is 1000 orgs an hour (10 otherwise), so a full smoke run fits.
@@ -252,6 +258,8 @@ all `@acme.com`); reset your local dev Postgres volume (`docker compose down -v 
 | `bundled desktop engine not found` (release) | Path mismatch / stale build — engine lives at `Resources/resources/desktop-engine.mjs` | Rebuild/reinstall agent; empty admin catalog is not the cause |
 | Desktop can’t reach API            | Wrong `CHECKRAIL_API_URL`                          | Default `http://localhost:3001`                                                              |
 | Seed fails “API not reachable”     | API not running                                 | `npm -w @checkrail-ai/api run start`                                                       |
+| Seed or smoke script stops with 403 on a `/v1` write | API uses another `ADMIN_ORIGIN`      | Run the script with the same `ADMIN_ORIGIN` as `apps/api/.env`                               |
+| Connector test or MCP token request answers 500 | No `MCP_OAUTH_PRIVATE_KEY` in `apps/api/.env` | Restart with `npm run dev:control`, which generates one                          |
 | Admin login fails                  | Missing `Origin` / CORS                         | Admin must call API with cookies; use `localhost` URLs from seed                             |
 | Real `~/.cursor` changed           | Release build or `CHECKRAIL_HOME` unset in release | Use `tauri dev` or set `CHECKRAIL_HOME`                                                         |
 | Skill pack missing                 | `zip` missing or seed skipped                   | Install `zip`; `npm -w @checkrail-ai/api run seed:skill-pack`                              |

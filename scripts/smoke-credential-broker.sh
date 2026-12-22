@@ -55,7 +55,7 @@ ORG_ID=$(echo "$ORG" | jq -r .organizationId); ORG_SLUG=$(echo "$ORG" | jq -r .s
 for who in a b sec; do
   JAR=$(case $who in a) echo "$JAR_A";; b) echo "$JAR_B";; sec) echo "$JAR_SEC";; esac)
   signup "$JAR" "$who" "$who-cb-$SUFFIX@acme.com" "$PASS"
-  INV=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/organizations/$ORG_ID/invitations/bulk" -H 'content-type: application/json' \
+  INV=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/organizations/$ORG_ID/invitations/bulk" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' \
     -d "{\"csv\":\"email,role\\n$who-cb-$SUFFIX@acme.com,member\"}" | jq -r '.results[0].invitationId')
   curl -sf -b "$JAR" -X POST "$API/api/auth/organization/accept-invitation" -H "Origin: $ORIGIN" -H 'content-type: application/json' \
     -d "{\"invitationId\":\"$INV\"}" >/dev/null
@@ -63,16 +63,16 @@ done
 MEMBERS=$(curl -sf -b "$JAR_ADMIN" "$API/v1/members")
 A_ID=$(echo "$MEMBERS" | jq -r ".members[] | select(.email==\"a-cb-$SUFFIX@acme.com\") | .id")
 SEC_ID=$(echo "$MEMBERS" | jq -r ".members[] | select(.email==\"sec-cb-$SUFFIX@acme.com\") | .id")
-curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/members/$SEC_ID/product-roles" -H 'content-type: application/json' -d '{"role":"security"}' >/dev/null
+curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/members/$SEC_ID/product-roles" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' -d '{"role":"security"}' >/dev/null
 MANIFEST=$(jq -n --arg url "$PROVIDER/mcp" '{apiVersion:"checkrail/v1",kind:"Bundle",metadata:{name:"gh"},spec:{clientTargets:["cursor"],mcpServers:[{id:"github",transport:"http",url:$url,auth:{type:"oauth",scopes:["repo"]}}]}}')
-BUNDLE_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundles" -H 'content-type: application/json' -d '{"slug":"gh","displayName":"GitHub"}' | jq -r .bundle.id)
-VERSION_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundles/$BUNDLE_ID/versions" -H 'content-type: application/json' -d "{\"manifest\":$MANIFEST}" | jq -r .bundleVersion.id)
-REVIEW_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/review-requests" -H 'content-type: application/json' -d "{\"bundleVersionId\":\"$VERSION_ID\"}" | jq -r .reviewRequest.id)
-curl -sf -b "$JAR_SEC" -X POST "$API/v1/review-requests/$REVIEW_ID/approve" >/dev/null
-curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundle-versions/$VERSION_ID/publish" >/dev/null
-ASSIGNMENT=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/sync-assignments" -H 'content-type: application/json' \
+BUNDLE_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundles" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' -d '{"slug":"gh","displayName":"GitHub"}' | jq -r .bundle.id)
+VERSION_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundles/$BUNDLE_ID/versions" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' -d "{\"manifest\":$MANIFEST}" | jq -r .bundleVersion.id)
+REVIEW_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/review-requests" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' -d "{\"bundleVersionId\":\"$VERSION_ID\"}" | jq -r .reviewRequest.id)
+curl -sf -b "$JAR_SEC" -X POST "$API/v1/review-requests/$REVIEW_ID/approve" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' >/dev/null
+curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundle-versions/$VERSION_ID/publish" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' >/dev/null
+ASSIGNMENT=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/sync-assignments" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' \
   -d "{\"bundleVersionId\":\"$VERSION_ID\",\"targetType\":\"all_members\"}" | jq -r .syncAssignment.id)
-curl -sf -b "$JAR_ADMIN" -X PATCH "$API/v1/organization-settings" -H 'content-type: application/json' -d '{"proxyMode":"cloud_gateway"}' >/dev/null
+curl -sf -b "$JAR_ADMIN" -X PATCH "$API/v1/organization-settings" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' -d '{"proxyMode":"cloud_gateway"}' >/dev/null
 ok "bundle published"
 
 step "admin enters the OAuth app; endpoints are discovered (RFC 9728 → RFC 8414)"
@@ -164,7 +164,7 @@ done
 ok "no values in responses"
 
 step "offboarding: disable A → revoked at the provider, deleted, next call fails"
-curl -sf -b "$JAR_ADMIN" -X PATCH "$API/v1/members/$A_ID/active" -H 'content-type: application/json' -d '{"active":false}' >/dev/null
+curl -sf -b "$JAR_ADMIN" -X PATCH "$API/v1/members/$A_ID/active" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' -d '{"active":false}' >/dev/null
 curl -sf "$PROVIDER/__state" | jq -e --arg r "$ISSUED_REFRESH" '.revoked | index($r)' >/dev/null || fail "provider revocation not called"
 curl -sf -b "$JAR_ADMIN" "$API/v1/upstream-oauth-apps" | jq -e '.linkedAccounts | length == 0' >/dev/null || fail "linked account still stored"
 [ "$(gw "$ENDPOINT" "$A_TOKEN" "$CALL")" = 401 ] || fail "disabled member still served"
@@ -211,7 +211,7 @@ B_REFRESH=$(link_b)
 curl -sf -b "$JAR_B" -X DELETE "$API/v1/me/linked-accounts/github" -H "Origin: $ADMIN_ORIGIN" | jq -e '.revoked == 1' >/dev/null || fail "unlink"
 curl -sf "$PROVIDER/__state" | jq -e --arg r "$B_REFRESH" '.revoked | index($r)' >/dev/null || fail "unlink did not revoke at the provider"
 B_REFRESH=$(link_b)
-curl -sf -b "$JAR_ADMIN" -X DELETE "$API/v1/sync-assignments/$ASSIGNMENT" >/dev/null
+curl -sf -b "$JAR_ADMIN" -X DELETE "$API/v1/sync-assignments/$ASSIGNMENT" -H "Origin: $ADMIN_ORIGIN" >/dev/null
 for _ in 1 2 3 4 5 6 7 8 9 10; do
   curl -sf "$PROVIDER/__state" | jq -e --arg r "$B_REFRESH" '.revoked | index($r)' >/dev/null && break
   sleep 0.5

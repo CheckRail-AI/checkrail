@@ -28,34 +28,34 @@ ORG_ID=$(echo "$ORG" | jq -r .organizationId)
 ORG_SLUG=$(echo "$ORG" | jq -r .slug)
 
 MANIFEST='{"apiVersion":"checkrail/v1","kind":"Bundle","metadata":{"name":"eng"},"spec":{"clientTargets":["cursor"],"mcpServers":[{"id":"github","transport":"stdio","command":"echo"}]}}'
-BUNDLE_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundles" -H 'content-type: application/json' \
+BUNDLE_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundles" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' \
   -d '{"slug":"eng-baseline","displayName":"Eng baseline"}' | jq -r .bundle.id)
-VERSION_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundles/$BUNDLE_ID/versions" \
+VERSION_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundles/$BUNDLE_ID/versions" -H "Origin: $ADMIN_ORIGIN" \
   -H 'content-type: application/json' -d "{\"manifest\":$MANIFEST}" | jq -r .bundleVersion.id)
 
 JAR_SEC=$(mktemp)
 curl -sf -c "$JAR_SEC" -X POST "$API/api/auth/sign-up/email" -H "Origin: $API" -H 'content-type: application/json' \
   -d "{\"name\":\"Security\",\"email\":\"sec09-$SUFFIX@acme.com\",\"password\":\"$PASS\"}" >/dev/null
-SEC_BULK=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/organizations/$ORG_ID/invitations/bulk" \
+SEC_BULK=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/organizations/$ORG_ID/invitations/bulk" -H "Origin: $ADMIN_ORIGIN" \
   -H 'content-type: application/json' \
   -d "{\"csv\":\"email,role\\nsec09-$SUFFIX@acme.com,member\"}")
 SEC_INV=$(echo "$SEC_BULK" | jq -r '.results[0].invitationId')
 curl -sf -b "$JAR_SEC" -X POST "$API/api/auth/organization/accept-invitation" -H "Origin: $API" \
   -H 'content-type: application/json' -d "{\"invitationId\":\"$SEC_INV\"}" >/dev/null
 SEC_MEMBER=$(curl -sf -b "$JAR_ADMIN" "$API/v1/members" | jq -r ".members[] | select(.email==\"sec09-$SUFFIX@acme.com\") | .id")
-curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/members/$SEC_MEMBER/product-roles" \
+curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/members/$SEC_MEMBER/product-roles" -H "Origin: $ADMIN_ORIGIN" \
   -H 'content-type: application/json' -d '{"role":"security"}' >/dev/null
-REVIEW_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/review-requests" -H 'content-type: application/json' \
+REVIEW_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/review-requests" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' \
   -d "{\"bundleVersionId\":\"$VERSION_ID\"}" | jq -r .reviewRequest.id)
-curl -sf -b "$JAR_SEC" -X POST "$API/v1/review-requests/$REVIEW_ID/approve" >/dev/null
-curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundle-versions/$VERSION_ID/publish" >/dev/null
+curl -sf -b "$JAR_SEC" -X POST "$API/v1/review-requests/$REVIEW_ID/approve" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' >/dev/null
+curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundle-versions/$VERSION_ID/publish" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' >/dev/null
 ok "published bundle with github MCP"
 
 step "employee device + 10 invocation events"
 JAR_EMP=$(mktemp)
 curl -sf -c "$JAR_EMP" -X POST "$API/api/auth/sign-up/email" -H "Origin: $API" -H 'content-type: application/json' \
   -d "{\"name\":\"Emp\",\"email\":\"emp09-$SUFFIX@acme.com\",\"password\":\"$PASS\"}" >/dev/null
-INV=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/organizations/$ORG_ID/invitations/bulk" \
+INV=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/organizations/$ORG_ID/invitations/bulk" -H "Origin: $ADMIN_ORIGIN" \
   -H 'content-type: application/json' \
   -d "{\"csv\":\"email,role\\nemp09-$SUFFIX@acme.com,member\"}")
 INV_ID=$(echo "$INV" | jq -r '.results[0].invitationId')
@@ -130,14 +130,14 @@ ok "csv export"
 step "non-admin forbidden"
 curl -sf -c "$JAR_EDITOR" -X POST "$API/api/auth/sign-up/email" -H "Origin: $API" -H 'content-type: application/json' \
   -d "{\"name\":\"Editor\",\"email\":\"editor09-$SUFFIX@acme.com\",\"password\":\"$PASS\"}" >/dev/null
-ED_BULK=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/organizations/$ORG_ID/invitations/bulk" \
+ED_BULK=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/organizations/$ORG_ID/invitations/bulk" -H "Origin: $ADMIN_ORIGIN" \
   -H 'content-type: application/json' \
   -d "{\"csv\":\"email,role\\neditor09-$SUFFIX@acme.com,member\"}")
 ED_INV=$(echo "$ED_BULK" | jq -r '.results[0].invitationId')
 curl -sf -b "$JAR_EDITOR" -X POST "$API/api/auth/organization/accept-invitation" -H "Origin: $API" \
   -H 'content-type: application/json' -d "{\"invitationId\":\"$ED_INV\"}" >/dev/null
 ED_MEMBER=$(curl -sf -b "$JAR_ADMIN" "$API/v1/members" | jq -r ".members[] | select(.email==\"editor09-$SUFFIX@acme.com\") | .id")
-curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/members/$ED_MEMBER/product-roles" \
+curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/members/$ED_MEMBER/product-roles" -H "Origin: $ADMIN_ORIGIN" \
   -H 'content-type: application/json' -d '{"role":"editor"}' >/dev/null
 FORBIDDEN=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR_EDITOR" "$API/v1/analytics/usage/summary?preset=7d")
 [ "$FORBIDDEN" = "403" ] || fail "editor accessed analytics ($FORBIDDEN)"

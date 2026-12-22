@@ -3,6 +3,7 @@
 set -euo pipefail
 
 API="${API:-http://localhost:3001}"
+ADMIN_ORIGIN="${ADMIN_ORIGIN:-http://localhost:3000}"
 ORG_SLUG="${ORG_SLUG:-acme-dev}"
 SEED_PASSWORD="${SEED_PASSWORD:-Sup3rSecret!Pass}"
 OPERATOR_EMAIL="${SEED_OPERATOR_EMAIL:-operator@platform.local}"
@@ -47,7 +48,7 @@ echo "$list" | jq -e '.organizations | length >= 1' >/dev/null || fail "operator
 ok "operator organizations listed"
 
 step "patch commercial to 2 seats for limit test"
-curl -sf -b "$JAR_OP" -X PATCH "$API/v1/operator/organizations/$ORG_ID/commercial" \
+curl -sf -b "$JAR_OP" -X PATCH "$API/v1/operator/organizations/$ORG_ID/commercial" -H "Origin: $ADMIN_ORIGIN" \
   -H 'content-type: application/json' \
   -d '{"seatLimit":2}' >/dev/null
 ok "seat limit set to 2"
@@ -55,26 +56,26 @@ ok "seat limit set to 2"
 step "bulk invite blocked at seat limit"
 # acme-dev seed already has 3+ members — invite should fail with 402
 bulk_code=$(curl -s -b "$JAR_ADMIN" -o /tmp/smoke12-invite.json -w '%{http_code}' \
-  -X POST "$API/v1/organizations/$ORG_ID/invitations/bulk" \
+  -X POST "$API/v1/organizations/$ORG_ID/invitations/bulk" -H "Origin: $ADMIN_ORIGIN" \
   -H 'content-type: application/json' \
   -d '{"csv":"email,role\nnewuser@example.com,member"}')
 [ "$bulk_code" = "402" ] || fail "expected 402 seat_limit at invite, got $bulk_code $(cat /tmp/smoke12-invite.json)"
 ok "invite blocked with seat_limit_exceeded"
 
 step "restore seat limit"
-curl -sf -b "$JAR_OP" -X PATCH "$API/v1/operator/organizations/$ORG_ID/commercial" \
+curl -sf -b "$JAR_OP" -X PATCH "$API/v1/operator/organizations/$ORG_ID/commercial" -H "Origin: $ADMIN_ORIGIN" \
   -H 'content-type: application/json' \
   -d '{"seatLimit":100,"status":"active"}' >/dev/null
 ok "seat limit restored"
 
 step "suspend org blocks sync (simulated via billing status)"
-curl -sf -b "$JAR_OP" -X POST "$API/v1/operator/organizations/$ORG_ID/suspend" \
+curl -sf -b "$JAR_OP" -X POST "$API/v1/operator/organizations/$ORG_ID/suspend" -H "Origin: $ADMIN_ORIGIN" \
   -H 'content-type: application/json' \
   -d '{"suspended":true}' >/dev/null
 ok "org suspended"
 
 step "unsuspend org"
-curl -sf -b "$JAR_OP" -X POST "$API/v1/operator/organizations/$ORG_ID/suspend" \
+curl -sf -b "$JAR_OP" -X POST "$API/v1/operator/organizations/$ORG_ID/suspend" -H "Origin: $ADMIN_ORIGIN" \
   -H 'content-type: application/json' \
   -d '{"suspended":false}' >/dev/null
 ok "org unsuspended"

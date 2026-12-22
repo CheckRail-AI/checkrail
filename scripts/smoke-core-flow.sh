@@ -33,7 +33,7 @@ echo "$ME" | jq -e '.productRoles | index("admin")' >/dev/null || fail "creator 
 ok "/v1/me shows product admin"
 
 step "team + employee & security users become members"
-TEAM_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/teams" -H 'content-type: application/json' \
+TEAM_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/teams" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' \
   -d '{"name":"Engineering"}' | jq -r .team.id)
 ok "team $TEAM_ID"
 
@@ -44,7 +44,7 @@ for ROLE in security employee; do
     -d "{\"name\":\"$ROLE\",\"email\":\"$ROLE-$SUFFIX@acme.com\",\"password\":\"$PASS\"}" >/dev/null
 done
 
-BULK=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/organizations/$ORG_ID/invitations/bulk" \
+BULK=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/organizations/$ORG_ID/invitations/bulk" -H "Origin: $ADMIN_ORIGIN" \
   -H 'content-type: application/json' \
   -d "{\"csv\":\"email,role,team\\nsecurity-$SUFFIX@acme.com,member,Engineering\\nemployee-$SUFFIX@acme.com,member,Engineering\"}")
 [ "$(echo "$BULK" | jq -r .invited)" = "2" ] || fail "bulk invite: $BULK"
@@ -62,48 +62,48 @@ step "grant product roles (security reviewer + employee editor)"
 MEMBERS=$(curl -sf -b "$JAR_ADMIN" "$API/v1/members")
 SEC_MEMBER_ID=$(echo "$MEMBERS" | jq -r ".members[] | select(.email==\"security-$SUFFIX@acme.com\") | .id")
 EMP_MEMBER_ID=$(echo "$MEMBERS" | jq -r ".members[] | select(.email==\"employee-$SUFFIX@acme.com\") | .id")
-curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/members/$SEC_MEMBER_ID/product-roles" \
+curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/members/$SEC_MEMBER_ID/product-roles" -H "Origin: $ADMIN_ORIGIN" \
   -H 'content-type: application/json' -d '{"role":"security"}' >/dev/null
-curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/members/$EMP_MEMBER_ID/product-roles" \
+curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/members/$EMP_MEMBER_ID/product-roles" -H "Origin: $ADMIN_ORIGIN" \
   -H 'content-type: application/json' -d '{"role":"editor"}' >/dev/null
 ok "roles granted"
 
 # Invitation already carried teamId -> accept auto-joined; 201 or 409 both fine.
-TEAM_ADD=$(curl -s -b "$JAR_ADMIN" -o /dev/null -w '%{http_code}' -X POST "$API/v1/teams/$TEAM_ID/members" \
+TEAM_ADD=$(curl -s -b "$JAR_ADMIN" -o /dev/null -w '%{http_code}' -X POST "$API/v1/teams/$TEAM_ID/members" -H "Origin: $ADMIN_ORIGIN" \
   -H 'content-type: application/json' -d "{\"memberId\":\"$EMP_MEMBER_ID\"}")
 [ "$TEAM_ADD" = "201" ] || [ "$TEAM_ADD" = "409" ] || fail "team add ($TEAM_ADD)"
 ok "employee in Engineering ($TEAM_ADD)"
 
 step "bundle draft -> version -> review -> approve -> publish"
-BUNDLE_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundles" -H 'content-type: application/json' \
+BUNDLE_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundles" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' \
   -d '{"slug":"eng-baseline","displayName":"Engineering baseline"}' | jq -r .bundle.id)
 MANIFEST='{"apiVersion":"checkrail/v1","kind":"Bundle","metadata":{"name":"eng-baseline"},"spec":{"clientTargets":["cursor"],"mcpServers":[{"id":"github","transport":"stdio","command":"npx","args":["-y","@modelcontextprotocol/server-github"],"env":{"GITHUB_PERSONAL_ACCESS_TOKEN":"${KEYCHAIN:github_pat}"}}]}}'
-VERSION_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundles/$BUNDLE_ID/versions" \
+VERSION_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundles/$BUNDLE_ID/versions" -H "Origin: $ADMIN_ORIGIN" \
   -H 'content-type: application/json' -d "{\"manifest\":$MANIFEST}" | jq -r .bundleVersion.id)
 ok "draft version $VERSION_ID"
 
 # Manifest with a raw secret must be rejected (ADR-0003).
-BAD=$(curl -s -b "$JAR_ADMIN" -o /dev/null -w '%{http_code}' -X POST "$API/v1/bundles/$BUNDLE_ID/versions" \
+BAD=$(curl -s -b "$JAR_ADMIN" -o /dev/null -w '%{http_code}' -X POST "$API/v1/bundles/$BUNDLE_ID/versions" -H "Origin: $ADMIN_ORIGIN" \
   -H 'content-type: application/json' \
   -d '{"manifest":{"apiVersion":"checkrail/v1","kind":"Bundle","metadata":{"name":"x"},"spec":{"clientTargets":["cursor"],"mcpServers":[{"id":"gh","transport":"stdio","command":"npx","args":["ghp_0123456789abcdefghij"]}]}}}')
 [ "$BAD" = "422" ] || fail "raw secret manifest accepted ($BAD)"
 ok "raw secret manifest rejected (422)"
 
-REVIEW_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/review-requests" -H 'content-type: application/json' \
+REVIEW_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/review-requests" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' \
   -d "{\"bundleVersionId\":\"$VERSION_ID\"}" | jq -r .reviewRequest.id)
 # Self-review must be blocked.
-SELF=$(curl -s -b "$JAR_ADMIN" -o /dev/null -w '%{http_code}' -X POST "$API/v1/review-requests/$REVIEW_ID/approve")
+SELF=$(curl -s -b "$JAR_ADMIN" -o /dev/null -w '%{http_code}' -X POST "$API/v1/review-requests/$REVIEW_ID/approve" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json')
 [ "$SELF" = "403" ] || fail "self-review allowed ($SELF)"
 ok "self-review blocked (403)"
-curl -sf -b "$JAR_SECURITY" -X POST "$API/v1/review-requests/$REVIEW_ID/approve" >/dev/null
+curl -sf -b "$JAR_SECURITY" -X POST "$API/v1/review-requests/$REVIEW_ID/approve" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' >/dev/null
 ok "security approved"
 # Editor cannot publish.
-EDPUB=$(curl -s -b "$JAR_SECURITY" -o /dev/null -w '%{http_code}' -X POST "$API/v1/bundle-versions/$VERSION_ID/publish")
+EDPUB=$(curl -s -b "$JAR_SECURITY" -o /dev/null -w '%{http_code}' -X POST "$API/v1/bundle-versions/$VERSION_ID/publish" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json')
 [ "$EDPUB" = "403" ] || fail "non-admin publish allowed ($EDPUB)"
-curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundle-versions/$VERSION_ID/publish" >/dev/null
+curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundle-versions/$VERSION_ID/publish" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' >/dev/null
 ok "admin published"
 
-curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/sync-assignments" -H 'content-type: application/json' \
+curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/sync-assignments" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' \
   -d "{\"bundleVersionId\":\"$VERSION_ID\",\"targetType\":\"team\",\"targetId\":\"$TEAM_ID\"}" >/dev/null
 ok "assigned to Engineering"
 
@@ -175,7 +175,7 @@ curl -sf -X POST -H "authorization: Bearer $ACCESS2" "$API/v1/events/invocations
 ok "heartbeat + inventory + invocation events accepted"
 
 step "offboarding: inactive member cannot refresh"
-curl -sf -b "$JAR_ADMIN" -X PATCH "$API/v1/members/$EMP_MEMBER_ID/active" \
+curl -sf -b "$JAR_ADMIN" -X PATCH "$API/v1/members/$EMP_MEMBER_ID/active" -H "Origin: $ADMIN_ORIGIN" \
   -H 'content-type: application/json' -d '{"active":false}' >/dev/null
 DENIED=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$API/oauth/token" -H 'content-type: application/json' \
   -d "{\"grant_type\":\"refresh_token\",\"refresh_token\":\"$REFRESH2\"}")
