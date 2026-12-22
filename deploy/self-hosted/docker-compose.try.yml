@@ -1,0 +1,42 @@
+# LOCAL EVALUATION ONLY — never expose this overlay to a network or use it in production.
+#
+# Relaxes production HTTPS/origin guards via NODE_ENV=development so you can kick the tires on
+# http://localhost:3000 (Admin), :3001 (API), :3002 (Gateway), and :8025 (Mailpit) using the
+# published GHCR images without a domain, TLS reverse proxy, or Node toolchain.
+#
+# Start via: ./try-local.sh
+# Tear down: ./try-local.sh --down
+
+services:
+  api:
+    environment:
+      NODE_ENV: development
+      TRUSTED_PROXY_HOPS: 0
+      GATEWAY_URL: http://localhost:3002
+      GATEWAY_INTERNAL_URL: http://gateway:3002
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+      SMTP_SECURE: 'false'
+      SMTP_FROM: 'CheckRail Demo <no-reply@checkrail.local>'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+
+  gateway:
+    environment:
+      NODE_ENV: development
+      TRUSTED_PROXY_HOPS: 0
+      GATEWAY_URL: http://localhost:3002
+
+  admin:
+    environment:
+      API_URL: http://localhost:3001
+      NEXT_PUBLIC_API_URL: http://localhost:3001
+
+  mailpit:
+    image: axllent/mailpit:v1.31.4
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:${MAILPIT_PORT:-8025}:8025'

@@ -53,12 +53,23 @@ or the seed and smoke scripts fail at sign-up with
 | Script                        | What runs                                                                           |
 | ----------------------------- | ----------------------------------------------------------------------------------- |
 | `npm run dev`                 | Docker Postgres, `db:deploy`, then turbo: API (:3001), Admin (:3000), gateway (:3002), connector-host (:3003), desktop agent |
-| `npm run dev:control`         | Same infra, but API + Admin only (no Rust/Tauri, **no gateway**: connector **Test** answers "could not reach the gateway" — run `npm -w @checkrail-ai/gateway run dev` alongside) |
+| `npm run dev:control`         | Same infra, but API (:3001) + Admin (:3000) + Gateway (:3002) only (no Rust/Tauri)  |
 | `npm run dev:apps`            | Turbo only — use when Postgres is already up                                        |
 | `./scripts/dev.sh --no-infra` | Same as `dev:apps` but accepts `--control`                                          |
 
 
 First-time: run `npm run seed` in another terminal once API responds (or start with `npm run dev:control`, seed, then restart with full `npm run dev`).
+
+### Local Docker evaluation (`deploy/self-hosted/try-local.sh`)
+
+To test the published self-hosted Docker images locally without Node 24, TLS, or manual `.env` setup:
+
+```bash
+./deploy/self-hosted/try-local.sh          # boots Admin :3000, API :3001, Gateway :3002, Mailpit :8025 + prints 1-click sign-in link
+./deploy/self-hosted/try-local.sh --down   # stops stack and removes local volumes + .env.try
+```
+
+Pass `MAILPIT_PORT=8026` if port `8025` is already occupied by the root dev `docker-compose.yml` Mailpit container. Uses [deploy/self-hosted/docker-compose.try.yml](./deploy/self-hosted/docker-compose.try.yml) (`NODE_ENV=development`, isolated compose project `checkrail-try`); production `deploy/self-hosted/docker-compose.yml` remains strict HTTPS-only.
 
 ---
 

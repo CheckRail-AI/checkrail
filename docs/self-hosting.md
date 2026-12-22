@@ -35,8 +35,8 @@ flowchart TB
 | **Admin** (`apps/admin`) | Yes | Org IT console (not vendor Operator console) |
 | **Postgres** | Yes | All tenant + auth data |
 | **Blob storage** | Yes | SkillPack versions (`BLOB_BACKEND=local`, `postgres`, or `s3`) |
-| **MCP Gateway** (`apps/gateway`) | Recommended | Default org `proxyMode` is `local_proxy` for self-hosted |
-| **Desktop agent** | Yes (end users) | Your own build, pointing at your API and gateway ([build it](#build-your-own-desktop-agent)) |
+| **MCP Gateway** (`apps/gateway`) | Recommended | Serves the Org MCP Endpoint (no laptop install required) and device `local_proxy` |
+| **Desktop agent** | Optional | Only needed for managing local laptop configs, SkillPacks, and stdio servers ([build it](#build-your-own-desktop-agent)) |
 
 No Stripe, no license key, no seat limit, no call home.
 
@@ -83,9 +83,10 @@ docker compose exec api node --import tsx scripts/bootstrap-self-hosted-admin.ts
 3. Sign in again — you should see your org and have admin product roles.
 4. Continue with normal onboarding: [employee-onboarding.md](./auth/employee-onboarding.md) (SSO, bundles, assignments).
 
-### 4. Desktop agents
+### 4. Connect AI tools (or optionally deploy desktop agents)
 
-[Build your own desktop agent](#build-your-own-desktop-agent) with your API and gateway URLs, sign it, and distribute it (MDM or a download page). Employees sign in with their company account; the agent learns the org from that sign-in.
+- **Start without installing anything on laptops:** configure `GATEWAY_URL` (public HTTPS) and connect `claude.ai`, ChatGPT, Cursor, Claude Code, VS Code, Gemini Enterprise, or Copilot Studio to `https://<gateway-host>/org/<CHECKRAIL_ORG_SLUG>/mcp` ([connect-agent-client.md](./mcp/connect-agent-client.md)).
+- **Optional — manage local laptop configs & SkillPacks:** [build your own desktop agent](#build-your-own-desktop-agent) with your API and gateway URLs, sign it, and distribute it (MDM or a download page). Employees sign in with their company account; the agent learns the org from that sign-in.
 
 ---
 
@@ -164,6 +165,8 @@ See [Build your own desktop agent](#build-your-own-desktop-agent).
 ---
 
 ## Deployment options
+
+> **Just kicking the tires locally?** Run `./deploy/self-hosted/try-local.sh` for a one-command localhost stack (Admin `:3000`, API `:3001`, Gateway `:3002`, Mailpit `:8025`) with auto-generated local secrets and a 1-click admin sign-in link. **Local evaluation only** — never expose it to a network; use the production Compose setup below for real deployments.
 
 ### A. Docker Compose (reference)
 

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Start local dev: Postgres + API + Admin (+ optional desktop agent).
+# Start local dev: Postgres + API + Admin + Gateway (+ optional desktop agent).
 #
 # Usage:
-#   ./scripts/dev.sh              # all apps (api, admin, desktop)
-#   ./scripts/dev.sh --control    # api + admin only (no Tauri/Rust)
+#   ./scripts/dev.sh              # all apps (api, admin, gateway, connector-host, desktop)
+#   ./scripts/dev.sh --control    # api + admin + gateway only (no Tauri/Rust)
 #   ./scripts/dev.sh --no-infra   # skip docker / migrate (infra already up)
 set -euo pipefail
 
@@ -67,7 +67,7 @@ step "Dev servers (turbo)"
 # used to re-enter it (and packages have no `dev` script).
 TURBO_ARGS=(run dev --filter='./apps/*')
 if [ "$CONTROL_ONLY" = true ]; then
-  TURBO_ARGS=(run dev --filter=@checkrail-ai/api --filter=@checkrail-ai/admin)
+  TURBO_ARGS=(run dev --filter=@checkrail-ai/api --filter=@checkrail-ai/admin --filter=@checkrail-ai/gateway)
 fi
 
 exec npx turbo "${TURBO_ARGS[@]}"
