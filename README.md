@@ -5,11 +5,12 @@
 <h1 align="center">CheckRail</h1>
 
 <p align="center">
-  <strong>Open-source governance for enterprise AI tools — manage MCP servers, skills, credentials, and tool policies across hosted AI clients and employee laptops.</strong>
+  <strong>Open-source MCP gateway & AI tool governance — govern remote MCP servers, brokered OAuth credentials, deterministic tool policies, and laptop skills from one control plane.</strong>
 </p>
 
 <p align="center">
-  <a href="https://checkrail.ai">Website</a> ·
+  <a href="https://checkrail.ai">Try CheckRail Cloud</a> ·
+  <a href="#try-checkrail-in-2-minutes">2-Min Local Tryout</a> ·
   <a href="./docs/security-overview.md">Security Overview</a> ·
   <a href="./docs/threat-model.md">Threat Model</a> ·
   <a href="./docs/self-hosting.md">Self-Hosting Guide</a> ·
@@ -25,21 +26,62 @@
 
 ---
 
-## What CheckRail Does
+### Why security & IT teams trust CheckRail
 
-CheckRail gives security and IT teams one control plane to govern how employees and AI agents connect to company tools:
+- **Truly open source & free to self-host:** AGPL-3.0 (MIT for manifest, inventory, and client adapters). Every feature is included on self-hosted installs — **no license key, no seat limit** ([ADR-0026](./docs/adr/0026-open-source-and-free-self-host.md)).
+- **Zero phone-home:** `DEPLOYMENT_MODE=self_hosted` forcibly disables all product analytics in code ([apps/api/src/env.ts](./apps/api/src/env.ts)).
+- **Metadata-only telemetry:** Records server, tool name, member, AI tool, timing, and allow/deny outcome — **never captures prompts, tool arguments, or response payloads** ([ADR-0004](./docs/adr/0004-mcp-usage-via-full-proxy.md)).
+- **Credentials never reach AI tools or Git:** Per-member OAuth tokens are held in an envelope-encrypted vault (`AES-256-GCM`); laptop static secrets stay strictly in the OS keychain (`${KEYCHAIN:…}`). Deactivating a member revokes access centrally.
+- **Auditable trust boundaries:** Full source, published [Security Overview](./docs/security-overview.md), and [Threat Model](./docs/threat-model.md) covering every trust boundary and known open risk.
 
-1. **Org MCP Endpoint (no device install required):** Expose approved remote MCP servers ("Connectors") to hosted AI clients (`claude.ai`, ChatGPT, Gemini Enterprise, Copilot) through a single member-authenticated gateway URL, gated by an Agent Client allowlist ([ADR-0019](./docs/adr/0019-org-endpoint-for-hosted-agent-clients.md)).
-2. **Credential Broker:** Link per-member OAuth accounts (GitHub, Atlassian, Slack, …) or org-shared Connector credentials with envelope-encrypted storage (`AES-256-GCM`). AI tools never see upstream tokens, and deactivating a Member revokes access centrally ([ADR-0020](./docs/adr/0020-upstream-credential-broker.md)).
-3. **Deterministic Tool Policy & Catalog Monitoring:** Allow or deny specific MCP tools by server, tool name, or annotation class per Team or Agent Client — enforced at every chokepoint, failing closed ([ADR-0021](./docs/adr/0021-mcp-tool-policy.md)). Capture and hash server tool catalogs to alert on runtime "rug-pull" description changes ([ADR-0015](./docs/adr/0015-tool-catalog-capture.md)).
-4. **Desktop Agent (macOS & Windows):** Distribute reviewed **Bundles** (neutral `checkrail/v1` manifests) and versioned **SkillPacks** across Cursor, Claude Code, VS Code, Antigravity, Copilot CLI, Codex, OpenCode, and Gemini CLI; inventory installed config; detect drift; and keep `${KEYCHAIN:…}` static secrets strictly in the OS keychain ([ADR-0002](./docs/adr/0002-neutral-manifest-with-adapters.md), [ADR-0003](./docs/adr/0003-secrets-in-device-keychain-only.md)).
-5. **Security Review Queue & Metadata-Only Telemetry:** Every Bundle, SkillPack, and Connector goes through review before publish. Usage telemetry records **InvocationEvents** only (server, tool, timing, status) — never prompts, tool arguments, or response payloads ([ADR-0004](./docs/adr/0004-mcp-usage-via-full-proxy.md)).
+<p align="center">
+  <a href="https://www.youtube.com/@CheckRailAI">
+    <img src="./assets/admin-overview.png" alt="CheckRail Admin Console — live Org MCP Endpoint flow with deterministic tool policies and metadata-only activity" width="100%" />
+  </a>
+</p>
+
+<p align="center">
+  <em>Control plane overview: AI tools → CheckRail policy &amp; credential broker → Connectors · <a href="https://www.youtube.com/@CheckRailAI">Watch walkthrough on YouTube →</a></em>
+</p>
+
+<details>
+  <summary>More screenshots: Deterministic Tool Policies & Metadata-Only Activity</summary>
+  <br />
+  <p><strong>Deterministic Tool Policies</strong> — allow or deny tools by name, annotation class (<code>destructive</code>, <code>readOnly</code>), team, or AI tool. Edited in the Admin UI only, never via an MCP tool:</p>
+  <img src="./assets/admin-policies.png" alt="CheckRail Deterministic Tool Policies" width="100%" />
+  <br /><br />
+  <p><strong>Metadata-Only Activity</strong> — every allowed and policy-denied call across hosted and local AI tools, with zero prompts or payloads recorded:</p>
+  <img src="./assets/admin-activity.png" alt="CheckRail Metadata-Only Activity Log" width="100%" />
+</details>
+
+---
+
+## Start Without Installing Anything on Laptops — Expand When Ready
+
+### 1. Start in 5 minutes (no laptop install): Org MCP Endpoint
+
+Connect hosted AI tools (`claude.ai`, ChatGPT, Gemini Enterprise, Copilot Studio) and local clients (Cursor, Claude Code, VS Code, Antigravity, OpenCode) to **one member-authenticated gateway URL** (`/org/<slug>/mcp`) — no desktop agent required ([ADR-0019](./docs/adr/0019-org-endpoint-for-hosted-agent-clients.md), [connect guide](./docs/mcp/connect-agent-client.md)):
+
+- **Credential Broker:** Link per-member OAuth accounts (GitHub, Linear, Atlassian, Slack, …) or org-shared Connector credentials with envelope encryption (`AES-256-GCM`). AI tools never see upstream tokens, and deactivating a Member cuts off access on the next call ([ADR-0020](./docs/adr/0020-upstream-credential-broker.md)).
+- **Deterministic Tool Policy & Rug-Pull Monitoring:** Allow or deny specific MCP tools by server, tool name, or annotation class per Team or AI tool — enforced at every chokepoint, failing closed ([ADR-0021](./docs/adr/0021-mcp-tool-policy.md)). Capture and hash tool catalogs to alert on runtime description changes ([ADR-0015](./docs/adr/0015-tool-catalog-capture.md)).
+- **Security Review Queue & Metadata-Only Activity:** Every Connector, Bundle, and SkillPack goes through human review before publish. Activity records metadata-only `InvocationEvents` — never prompts or payloads ([ADR-0004](./docs/adr/0004-mcp-usage-via-full-proxy.md)).
+
+### 2. Expand to employee laptops when ready (optional): Desktop Agent
+
+When you also want to manage local configs, stdio MCP servers, and skills on employee machines, roll out the **Desktop Agent** (macOS & Windows, Tauri 2 + Node sidecar):
+
+- Distribute reviewed **Bundles** (neutral `checkrail/v1` manifests) and versioned **SkillPacks** across Cursor, Claude Code, VS Code, Antigravity, Copilot CLI, Codex, OpenCode, and Gemini CLI ([ADR-0002](./docs/adr/0002-neutral-manifest-with-adapters.md)).
+- Inventory installed AI tool configs across laptops, detect drift, and keep `${KEYCHAIN:…}` static secrets strictly in the OS keychain ([ADR-0003](./docs/adr/0003-secrets-in-device-keychain-only.md)).
 
 ## Architecture
 
 ```mermaid
 flowchart TB
-  subgraph cp [Control Plane & Gateway]
+  subgraph hosted ["Start here: Hosted & Local AI Tools (No Install)"]
+    HostedAI["claude.ai / ChatGPT / Cursor / Claude Code / Copilot / Gemini"]
+  end
+
+  subgraph cp ["Control Plane & MCP Gateway"]
     Admin[Admin Console - Next.js]
     API[Control Plane API - Hono + Better Auth]
     GW[MCP Gateway - Policy + Telemetry + Broker]
@@ -47,17 +89,13 @@ flowchart TB
     DB[(Postgres)]
   end
 
-  subgraph hosted [Hosted AI Tools - No Install]
-    HostedAI[claude.ai / ChatGPT / Copilot / Gemini]
-  end
-
-  subgraph laptop [Employee Laptop - Optional Desktop Agent]
+  subgraph laptop ["Optional: Employee Laptop (Desktop Agent)"]
     Agent[CheckRail Agent - Tauri + Node Sidecar]
     Targets[Cursor / Claude Code / VS Code / ...]
     KC[(OS Keychain)]
   end
 
-  HostedAI -->|MCP OAuth| GW
+  HostedAI -->|"MCP OAuth (/org/slug/mcp)"| GW
   Admin --> API
   API --> DB
   GW --> DB
@@ -69,27 +107,44 @@ flowchart TB
   Agent --> KC
 ```
 
-## Security & Trust
+---
 
-We publish the full source code so security teams can audit every trust boundary directly:
+## Try CheckRail in 2 Minutes
 
-- **[Security Overview](./docs/security-overview.md)** — what the desktop agent reads/never reads, metadata-only telemetry scope, envelope encryption, and cloud vs. self-hosted isolation.
-- **[Threat Model](./docs/threat-model.md)** — desktop privilege model, credential broker vault mitigations, gateway/auth controls, and known open risks.
-- **[SECURITY.md](./SECURITY.md)** — private vulnerability reporting and response targets.
-- **No phone-home on self-hosted:** `DEPLOYMENT_MODE=self_hosted` requires no license key, has no seat limit, and forcibly disables product analytics ([apps/api/src/env.ts](./apps/api/src/env.ts)).
+### Option A: CheckRail Cloud (zero setup)
 
-## Quick Start: Self-Host with Docker Compose
+Start immediately on **[CheckRail Cloud](https://checkrail.ai)** (managed EU-hosted service — no Postgres, TLS, or desktop code signing to operate) and connect your first AI tool to your Org MCP Endpoint in minutes.
+
+### Option B: Local Docker tryout (no Node, no TLS, no manual `.env`)
+
+> **Local evaluation only** — binds to `127.0.0.1` with `NODE_ENV=development` and auto-generated local secrets. Never expose this overlay to a network; use [Option C](#option-c-production-self-host-vpc--https) for real deployments.
+
+```bash
+git clone https://github.com/CheckRail-AI/checkrail.git
+cd checkrail
+./deploy/self-hosted/try-local.sh
+```
+
+This pulls the published GHCR images, boots **Admin (`:3000`)**, **API (`:3001`)**, **Gateway (`:3002`)**, and **Mailpit (`:8025`)**, bootstraps a `demo` org, and prints a **one-click sign-in link** plus your local Org MCP Endpoint (`http://localhost:3002/org/demo/mcp`).
+
+Clean up when you're done:
+
+```bash
+./deploy/self-hosted/try-local.sh --down
+```
+
+### Option C: Production Self-Host (VPC + HTTPS)
 
 Self-hosting CheckRail is free, includes every feature, and has no seat limit ([ADR-0026](./docs/adr/0026-open-source-and-free-self-host.md)).
 
-The Compose stack runs in production mode (`NODE_ENV=production`): the API and gateway require real **HTTPS** public URLs behind a TLS-terminating reverse proxy (they reject `localhost` and plain `http://` origins at boot), and published ports (`3000`–`3003`) bind to `127.0.0.1` for your host reverse proxy. For local development on `http://localhost`, see [Local Development](#local-development) below.
+The production Compose stack runs with `NODE_ENV=production`: the API and gateway require real **HTTPS** public URLs behind a TLS-terminating reverse proxy (they reject `localhost` and plain `http://` origins at boot), and published ports (`3000`–`3003`) bind to `127.0.0.1` for your host reverse proxy.
 
 ```bash
 cd deploy/self-hosted
 cp .env.example .env
 # Edit .env: set POSTGRES_PASSWORD, BETTER_AUTH_SECRET, DEVICE_JWT_SECRET,
-# public HTTPS URLs (BETTER_AUTH_URL, ADMIN_ORIGIN, NEXT_PUBLIC_API_URL),
-# CHECKRAIL_ORG_SLUG, and MCP_OAUTH_PRIVATE_KEY, which the API needs to start. Generate it with:
+# public HTTPS URLs (BETTER_AUTH_URL, ADMIN_ORIGIN, NEXT_PUBLIC_API_URL, GATEWAY_URL),
+# CHECKRAIL_ORG_SLUG, and MCP_OAUTH_PRIVATE_KEY. Generate the ES256 key with:
 #   openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt | awk '{printf "%s\\n", $0}'
 
 docker compose up -d          # pulls release images (or run `docker compose build` first to build from source)
@@ -107,21 +162,21 @@ Then make that account the org admin:
 docker compose exec api node --import tsx scripts/bootstrap-self-hosted-admin.ts admin@yourcompany.com
 ```
 
-Full production setup (TLS, SSO, credential broker KEK, S3/Postgres blobs, building and signing your own desktop agent): **[docs/self-hosting.md](./docs/self-hosting.md)**.
+Full production setup (TLS, SSO, credential broker KEK, S3/Postgres blobs, optional signed desktop agent builds): **[docs/self-hosting.md](./docs/self-hosting.md)**.
 
-Prefer not to operate Postgres, the gateway, backups, and signed desktop builds yourself? **[CheckRail Cloud](https://checkrail.ai)** runs the managed EU-hosted service.
+---
 
 ## Local Development
 
-Prerequisites: Node.js 24, `npm@12.2.0`, Docker (Postgres), and Rust stable (for the desktop agent only).
+Prerequisites: Node.js 24, `npm@12.2.0`, Docker (Postgres + Mailpit), and Rust stable (for the desktop agent only).
 
 ```bash
 npm install
-npm run dev:control   # Postgres + migrations + API (:3001) + Admin (:3000)
+npm run dev:control   # Postgres + migrations + API (:3001) + Admin (:3000) + Gateway (:3002)
 npm run seed          # once, after the API is up
 ```
 
-To run the full stack including the Tauri desktop agent: `npm run dev`.
+To run the full stack including the Tauri desktop agent and connector host: `npm run dev`.
 
 Run tests and typecheck:
 

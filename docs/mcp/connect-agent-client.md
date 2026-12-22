@@ -1,8 +1,43 @@
 # Connect your AI tool to CheckRail
 
-CheckRail has its own MCP server. Once your AI tool (Cursor, Claude, ChatGPT, VS Code, Antigravity) is connected, you can ask it about your organization's bundles, SkillPacks, devices and review queue. It can also draft changes and submit them for review for you. Approving, publishing and assigning always happen in the CheckRail admin UI ([ADR-0014](../adr/0014-remote-mcp-server-and-agent-write-boundary.md)).
+There are two endpoints depending on what you want to do:
 
-**If your organization already connected its AI tool to CheckRail** (the Org endpoint, below), you have nothing to add: owners, admins, editors and security reviewers find these tools there as `checkrail__…`, filtered by role. The rest of this page is for connecting to the server directly: an AI tool on a laptop without the CheckRail Agent, or keeping the admin tools in a connector of their own.
+1. **[Org MCP Endpoint](#org-mcp-endpoint-start-here) (`/org/<org-slug>/mcp` on the gateway)** — **Start here.** Exposes your organization's approved remote MCP servers (GitHub, Atlassian, Slack, etc.) with brokered OAuth, deterministic tool policies, and metadata-only telemetry — **no desktop agent required**. Owners, admins, editors, and security reviewers also get CheckRail's own admin tools (`checkrail__…`) in the same connector automatically ([ADR-0023](../adr/0023-semantik-admin-tools-on-the-org-endpoint.md)).
+2. **[CheckRail Admin MCP Server](#checkrail-admin-mcp-server-direct) (`/v1/mcp` on the API)** — Direct connection for CheckRail's own admin/authoring tools and MCP prompts (`import-my-setup`, `draft-bundle`, `draft-skill-pack`) without going through the Org endpoint.
+
+---
+
+## Org MCP Endpoint (start here)
+
+Members using hosted AI tools (`claude.ai`, ChatGPT, Gemini Enterprise, Copilot Studio) or local clients (Cursor, Claude Code, VS Code, Antigravity, OpenCode) can reach every remote MCP server assigned to their teams without installing the desktop agent, through the gateway's **Org endpoint** ([ADR-0019](../adr/0019-org-endpoint-for-hosted-agent-clients.md)):
+
+```
+https://<your CheckRail gateway host>/org/<org-slug>/mcp            # every assigned remote server, tools named server__tool
+https://<your CheckRail gateway host>/org/<org-slug>/mcp/<serverId> # one server, its own tool names
+```
+
+*(For local evaluation via `./deploy/self-hosted/try-local.sh` or `npm run dev:control`, use `http://localhost:3002/org/<org-slug>/mcp` with local clients like Cursor, Claude Code, VS Code, or Antigravity.)*
+
+An admin adds it once per AI tool. **AI tools** in the admin UI (pick the AI tool on the left) shows the exact URL and the steps for each vendor:
+
+- **claude.ai:** an Owner adds it under Organization settings → Connectors; each member clicks **Connect** and signs in once. New tools appear without touching claude.ai again.
+- **ChatGPT:** an admin creates and publishes a custom MCP app. ChatGPT keeps a snapshot of the tool list, so the admin refreshes the app whenever bundles change.
+- **Gemini Enterprise:** an org-policy override first, then a Custom MCP Server data store. Gemini has no dynamic registration: use **Generate client ID and secret** on its AI tools page (callback `https://vertexaisearch.cloud.google.com/oauth-redirect`) and enter its id and secret. Reload actions after tool changes; at most 100 actions.
+- **Copilot Studio:** Manual OAuth with a client from **Generate client ID and secret** on its AI tools page, using the connector's own callback. Turn on **block maker-provided credentials**, or everyone shares the maker's sign-in and CheckRail can no longer tell people apart.
+- **Local tools (Cursor, Claude Code, VS Code, Antigravity, OpenCode):** add the Org endpoint URL as a remote HTTP MCP server using the same config format shown [below](#checkrail-admin-mcp-server-direct).
+- **Every vendor:** turn off the vendor's own GitHub, Atlassian and Slack connectors, so people cannot bypass CheckRail.
+
+Servers that act as each person in another service (GitHub, Atlassian, Slack) need a **linked account**. The first call returns a link to the person's **My access** page. The person approves once at the provider, and from then on every AI tool, and the desktop agent, uses it. CheckRail holds the tokens encrypted, and an admin sets up the OAuth app on the connector's **Sign-in** tab.
+
+Owners, admins, editors and security reviewers also get **CheckRail's own tools** in the same connector, named `checkrail__…` and limited by role as described below ([ADR-0023](../adr/0023-semantik-admin-tools-on-the-org-endpoint.md)). The Member does not need to accept anything extra, and a role change applies on the next call. They share the chat with your other connectors, so a GitHub issue or Slack message could try to steer them: writes are still drafts that ask you first, and to keep them out of one AI tool, deny **CheckRail (admin tools)** for it under Policies. Prompts (`import-my-setup`, …) are served only by the direct URL below.
+
+Only remote servers are served. Servers that run on a laptop (stdio) or use credentials from its keychain need the desktop agent; the AI tool is told which ones are missing. The aggregated list is capped at 100 tools. Each call shows up in **Activity** with the member and the AI tool, and an admin revokes a connection on the **AI tools** page. Deactivating a member stops every connection on its next call.
+
+---
+
+## CheckRail Admin MCP Server (direct)
+
+CheckRail also exposes its own MCP server directly on the API. Once your AI tool (Cursor, Claude, ChatGPT, VS Code, Antigravity) is connected, you can ask it about your organization's bundles, SkillPacks, devices and review queue. It can also draft changes and submit them for review for you. Approving, publishing and assigning always happen in the CheckRail admin UI ([ADR-0014](../adr/0014-remote-mcp-server-and-agent-write-boundary.md)).
 
 **Server URL:** `https://<your CheckRail API host>/v1/mcp`. The admin's **AI tools** page (**Set up by chatting**) shows the exact URL with a copy button. For local development it is `http://localhost:3001/v1/mcp`.
 
@@ -65,29 +100,6 @@ Add this to `~/.gemini/settings.json`, then run `/mcp auth checkrail` in the CLI
 ```json
 { "mcpServers": { "checkrail": { "httpUrl": "https://<api-host>/v1/mcp" } } }
 ```
-
-## Your organization's MCP servers in a hosted AI tool (Org endpoint)
-
-Everything above is about the **CheckRail MCP Server** (the admin plane). Members who use a hosted AI tool (claude.ai, ChatGPT, Gemini Enterprise, Copilot) can also reach the MCP servers their teams are assigned without installing the desktop agent, through the gateway's **Org endpoint** ([ADR-0019](../adr/0019-org-endpoint-for-hosted-agent-clients.md)):
-
-```
-https://<your CheckRail gateway host>/org/<org-slug>/mcp            # every assigned remote server, tools named server__tool
-https://<your CheckRail gateway host>/org/<org-slug>/mcp/<serverId> # one server, its own tool names
-```
-
-An admin adds it once per AI tool. **AI tools** in the admin UI (pick the AI tool on the left) shows the exact URL and the steps for each vendor:
-
-- **claude.ai:** an Owner adds it under Organization settings → Connectors; each member clicks **Connect** and signs in once. New tools appear without touching claude.ai again.
-- **ChatGPT:** an admin creates and publishes a custom MCP app. ChatGPT keeps a snapshot of the tool list, so the admin refreshes the app whenever bundles change.
-- **Gemini Enterprise:** an org-policy override first, then a Custom MCP Server data store. Gemini has no dynamic registration: use **Generate client ID and secret** on its AI tools page (callback `https://vertexaisearch.cloud.google.com/oauth-redirect`) and enter its id and secret. Reload actions after tool changes; at most 100 actions.
-- **Copilot Studio:** Manual OAuth with a client from **Generate client ID and secret** on its AI tools page, using the connector's own callback. Turn on **block maker-provided credentials**, or everyone shares the maker's sign-in and CheckRail can no longer tell people apart.
-- **Every vendor:** turn off the vendor's own GitHub, Atlassian and Slack connectors, so people cannot bypass CheckRail.
-
-Servers that act as each person in another service (GitHub, Atlassian, Slack) need a **linked account**. The first call returns a link to the person's **My access** page. The person approves once at the provider, and from then on every AI tool, and the desktop agent, uses it. CheckRail holds the tokens encrypted, and an admin sets up the OAuth app on the connector's **Sign-in** tab.
-
-Owners, admins, editors and security reviewers also get **CheckRail's own tools** in the same connector, named `checkrail__…` and limited by role as described below ([ADR-0023](../adr/0023-semantik-admin-tools-on-the-org-endpoint.md)). The Member does not need to accept anything extra, and a role change applies on the next call. They share the chat with your other connectors, so a GitHub issue or Slack message could try to steer them: writes are still drafts that ask you first, and to keep them out of one AI tool, deny **CheckRail (admin tools)** for it under Policies. Prompts (`import-my-setup`, …) are served only by the direct URL.
-
-Only remote servers are served. Servers that run on a laptop (stdio) or use credentials from its keychain need the desktop agent; the AI tool is told which ones are missing. The aggregated list is capped at 100 tools. Each call shows up in **Activity** with the member and the AI tool, and an admin revokes a connection on the **AI tools** page. Deactivating a member stops every connection on its next call.
 
 ## Or: get it on every admin's laptop
 
