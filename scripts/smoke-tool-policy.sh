@@ -109,8 +109,8 @@ curl -sf -b "$JAR" "$API/v1/me/onboarding" | jq -e '.steps.connector.done == tru
 ok "views count the denial, the audit log has the rule, the list says Custom rules, Get started has five steps, rules keep a reason"
 
 step "a Team exception gives it back to that Team"
-TEAM_ID=$(curl -sf -b "$JAR" -X POST "$API/v1/teams" -H 'content-type: application/json' -d '{"name":"Support"}' | jq -r .team.id)
-curl -sf -b "$JAR" -X POST "$API/v1/teams/$TEAM_ID/members" -H 'content-type: application/json' -d "{\"memberId\":\"$ME\"}" >/dev/null
+TEAM_ID=$(curl -sf -b "$JAR" -X POST "$API/v1/teams" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' -d '{"name":"Support"}' | jq -r .team.id)
+curl -sf -b "$JAR" -X POST "$API/v1/teams/$TEAM_ID/members" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' -d "{\"memberId\":\"$ME\"}" >/dev/null
 [ "$(admin -X POST "$API/v1/tool-policy/rules" -d "{\"mcpServerId\":\"mock\",\"selectorKind\":\"name\",\"toolName\":\"echo\",\"subjectKind\":\"team\",\"subjectId\":\"$TEAM_ID\",\"effect\":\"allow\"}")" = 201 ] \
   || fail "team rule: $(cat "$OUT")"
 [ "$(tools)" = '["mock__echo"]' ] || fail "Team exception not applied: $(tools)"

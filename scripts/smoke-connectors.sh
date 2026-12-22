@@ -45,15 +45,15 @@ ORG_SLUG=$(echo "$ORG" | jq -r .slug)
 for who in in out; do
   jar=$([ "$who" = in ] && echo "$JAR_IN" || echo "$JAR_OUT")
   signup "$jar" "$who" "$who-cn-$SUFFIX@acme.com" "$PASS"
-  INV=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/organizations/$ORG_ID/invitations/bulk" -H 'content-type: application/json' \
+  INV=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/organizations/$ORG_ID/invitations/bulk" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' \
     -d "{\"csv\":\"email,role\\n$who-cn-$SUFFIX@acme.com,member\"}" | jq -r '.results[0].invitationId')
   curl -sf -b "$jar" -X POST "$API/api/auth/organization/accept-invitation" -H "Origin: $ORIGIN" \
     -H 'content-type: application/json' -d "{\"invitationId\":\"$INV\"}" >/dev/null
 done
 MEMBERS=$(curl -sf -b "$JAR_ADMIN" "$API/v1/members")
 IN_ID=$(echo "$MEMBERS" | jq -r ".members[] | select(.email==\"in-cn-$SUFFIX@acme.com\") | .id")
-TEAM_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/teams" -H 'content-type: application/json' -d '{"name":"Platform"}' | jq -r .team.id)
-curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/teams/$TEAM_ID/members" -H 'content-type: application/json' -d "{\"memberId\":\"$IN_ID\"}" >/dev/null
+TEAM_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/teams" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' -d '{"name":"Platform"}' | jq -r .team.id)
+curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/teams/$TEAM_ID/members" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' -d "{\"memberId\":\"$IN_ID\"}" >/dev/null
 ok "org $ORG_SLUG, team $TEAM_ID"
 
 step "connector: draft → frozen fields → enable → grant to Platform"
@@ -134,7 +134,7 @@ tools() {
 
 step "an editor submits; the inbox decides"
 OUT_ID=$(echo "$MEMBERS" | jq -r ".members[] | select(.email==\"out-cn-$SUFFIX@acme.com\") | .id")
-curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/members/$OUT_ID/product-roles" -H 'content-type: application/json' -d '{"role":"editor"}' >/dev/null
+curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/members/$OUT_ID/product-roles" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' -d '{"role":"editor"}' >/dev/null
 editor() { curl -s -o "$OUT" -w '%{http_code}' -b "$JAR_OUT" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' "$@"; }
 [ "$(editor -X POST "$API/v1/connectors" -d "{\"slug\":\"docs\",\"name\":\"Docs\",\"url\":\"$MOCK_URL\"}")" = 201 ] || fail "editor create: $(cat "$OUT")"
 [ "$(editor -X POST "$API/v1/connectors/docs/enable")" = 403 ] || fail "an editor enabled a connector inline"
@@ -193,15 +193,15 @@ ok "gone"
 
 step "a Bundle references the connector; disabling it blocks publish and drops it from sync"
 MANIFEST='{"apiVersion":"checkrail/v1","kind":"Bundle","metadata":{"name":"refs"},"spec":{"clientTargets":["cursor"],"mcpServers":[{"connectorRef":"mock"}]}}'
-BUNDLE_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundles" -H 'content-type: application/json' -d '{"slug":"refs","displayName":"Refs"}' | jq -r .bundle.id)
-VERSION_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundles/$BUNDLE_ID/versions" -H 'content-type: application/json' \
+BUNDLE_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundles" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' -d '{"slug":"refs","displayName":"Refs"}' | jq -r .bundle.id)
+VERSION_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundles/$BUNDLE_ID/versions" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' \
   -d "{\"manifest\":$MANIFEST}" | jq -r .bundleVersion.id)
 [ -n "$VERSION_ID" ] && [ "$VERSION_ID" != null ] || fail "a draft referencing an enabled connector was refused"
 INLINE='{"apiVersion":"checkrail/v1","kind":"Bundle","metadata":{"name":"refs"},"spec":{"clientTargets":["cursor"],"mcpServers":[{"id":"mock","transport":"http","url":"https://other.example/mcp"}]}}'
-STATUS=$(curl -s -o "$OUT" -w '%{http_code}' -b "$JAR_ADMIN" -X POST "$API/v1/bundles/$BUNDLE_ID/versions" -H 'content-type: application/json' -d "{\"manifest\":$INLINE}")
+STATUS=$(curl -s -o "$OUT" -w '%{http_code}' -b "$JAR_ADMIN" -X POST "$API/v1/bundles/$BUNDLE_ID/versions" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' -d "{\"manifest\":$INLINE}")
 [ "$STATUS" = 422 ] && jq -e '[.issues[].code] | index("connector_slug_taken")' "$OUT" >/dev/null || fail "inline server under a connector slug accepted: $STATUS $(cat "$OUT")"
 [ "$(admin -X POST "$API/v1/connectors/mock/disable")" = 200 ] || fail "disable: $(cat "$OUT")"
-STATUS=$(curl -s -o "$OUT" -w '%{http_code}' -b "$JAR_ADMIN" -X POST "$API/v1/bundles/$BUNDLE_ID/versions" -H 'content-type: application/json' -d "{\"manifest\":$MANIFEST}")
+STATUS=$(curl -s -o "$OUT" -w '%{http_code}' -b "$JAR_ADMIN" -X POST "$API/v1/bundles/$BUNDLE_ID/versions" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' -d "{\"manifest\":$MANIFEST}")
 [ "$STATUS" = 422 ] && jq -e '[.issues[].code] | index("connector_not_enabled")' "$OUT" >/dev/null || fail "a reference to a disabled connector was accepted: $STATUS $(cat "$OUT")"
 [ "$(admin -X POST "$API/v1/connectors/mock/enable")" = 409 ] || fail "a disabled connector came back"
 [ "$(admin -X PUT "$API/v1/connectors/mock/access" -d '{"allMembers":true,"teamIds":[]}')" = 200 ] || fail "grant all: $(cat "$OUT")"

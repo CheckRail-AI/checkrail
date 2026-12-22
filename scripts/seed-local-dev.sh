@@ -78,7 +78,7 @@ invite_and_accept() {
   local admin_jar=$1 member_jar=$2 email=$3 team_name=$4 org_id=$5
   local bulk inv_id status
 
-  bulk=$(curl -sf -b "$admin_jar" -X POST "$API/v1/organizations/$org_id/invitations/bulk" \
+  bulk=$(curl -sf -b "$admin_jar" -X POST "$API/v1/organizations/$org_id/invitations/bulk" -H "Origin: $ADMIN_ORIGIN" \
     -H 'content-type: application/json' \
     -d "{\"csv\":\"email,role,team\\n$email,member,$team_name\"}")
   status=$(echo "$bulk" | jq -r ".results[] | select(.email==\"$email\") | .status")
@@ -106,7 +106,7 @@ ensure_org "$JAR_ADMIN"
 ORG_ID=$(curl -sf -b "$JAR_ADMIN" "$API/v1/me" | jq -r .organization.id)
 
 curl -sf -b "$JAR_ADMIN" "$API/v1/organization-settings" >/dev/null
-curl -sf -b "$JAR_ADMIN" -X PATCH "$API/v1/organization-settings" \
+curl -sf -b "$JAR_ADMIN" -X PATCH "$API/v1/organization-settings" -H "Origin: $ADMIN_ORIGIN" \
   -H 'content-type: application/json' \
   -d "{\"privacyPolicyUrl\":\"$PRIVACY_URL\",\"proxyMode\":\"local_proxy\"}" >/dev/null
 ok "privacy policy URL + local_proxy mode set"
@@ -115,7 +115,7 @@ step "team + security + employee members"
 TEAM_ID=$(curl -sf -b "$JAR_ADMIN" "$API/v1/teams" \
   | jq -r '.teams[] | select(.name=="Engineering") | .id' | head -1)
 if [ -z "$TEAM_ID" ] || [ "$TEAM_ID" = "null" ]; then
-  TEAM_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/teams" -H 'content-type: application/json' \
+  TEAM_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/teams" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' \
     -d '{"name":"Engineering"}' | jq -r .team.id)
 fi
 ok "team Engineering ($TEAM_ID)"
@@ -131,13 +131,13 @@ EMP_MEMBER_ID=$(echo "$MEMBERS" | jq -r ".members[] | select(.email==\"$EMPLOYEE
 [ -n "$SEC_MEMBER_ID" ] && [ "$SEC_MEMBER_ID" != "null" ] || fail "security member missing"
 [ -n "$EMP_MEMBER_ID" ] && [ "$EMP_MEMBER_ID" != "null" ] || fail "employee member missing"
 
-curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/members/$SEC_MEMBER_ID/product-roles" \
+curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/members/$SEC_MEMBER_ID/product-roles" -H "Origin: $ADMIN_ORIGIN" \
   -H 'content-type: application/json' -d '{"role":"security"}' >/dev/null
-curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/members/$EMP_MEMBER_ID/product-roles" \
+curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/members/$EMP_MEMBER_ID/product-roles" -H "Origin: $ADMIN_ORIGIN" \
   -H 'content-type: application/json' -d '{"role":"editor"}' >/dev/null
 
 if [ "$(echo "$MEMBERS" | jq -r ".members[] | select(.email==\"$EMPLOYEE_EMAIL\") | .active")" = "false" ]; then
-  curl -sf -b "$JAR_ADMIN" -X PATCH "$API/v1/members/$EMP_MEMBER_ID/active" \
+  curl -sf -b "$JAR_ADMIN" -X PATCH "$API/v1/members/$EMP_MEMBER_ID/active" -H "Origin: $ADMIN_ORIGIN" \
     -H 'content-type: application/json' -d '{"active":true}' >/dev/null
   ok "reactivated $EMPLOYEE_EMAIL (was offboarded)"
 fi
@@ -172,14 +172,14 @@ VERSION_ID=$(echo "$BUNDLES" | jq -r '.bundles[] | select(.slug=="eng-baseline")
 if [ -n "$VERSION_ID" ] && [ "$VERSION_ID" != "null" ]; then
   ok "published bundle eng-baseline ($VERSION_ID)"
 else
-  BUNDLE_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundles" -H 'content-type: application/json' \
+  BUNDLE_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundles" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' \
     -d '{"slug":"eng-baseline","displayName":"Engineering baseline"}' | jq -r .bundle.id)
-  VERSION_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundles/$BUNDLE_ID/versions" \
+  VERSION_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundles/$BUNDLE_ID/versions" -H "Origin: $ADMIN_ORIGIN" \
     -H 'content-type: application/json' -d "{\"manifest\":$MANIFEST}" | jq -r .bundleVersion.id)
-  REVIEW_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/review-requests" -H 'content-type: application/json' \
+  REVIEW_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/review-requests" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' \
     -d "{\"bundleVersionId\":\"$VERSION_ID\"}" | jq -r .reviewRequest.id)
-  curl -sf -b "$JAR_SECURITY" -X POST "$API/v1/review-requests/$REVIEW_ID/approve" >/dev/null
-  curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundle-versions/$VERSION_ID/publish" >/dev/null
+  curl -sf -b "$JAR_SECURITY" -X POST "$API/v1/review-requests/$REVIEW_ID/approve" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' >/dev/null
+  curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundle-versions/$VERSION_ID/publish" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' >/dev/null
   ok "published eng-baseline ($VERSION_ID)"
 fi
 
@@ -189,7 +189,7 @@ ASSIGNED=$(curl -sf -b "$JAR_ADMIN" "$API/v1/sync-assignments" \
 if [ "$ASSIGNED" = "yes" ]; then
   ok "all_members assignment already exists"
 else
-  curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/sync-assignments" -H 'content-type: application/json' \
+  curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/sync-assignments" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' \
     -d "{\"bundleVersionId\":\"$VERSION_ID\",\"targetType\":\"all_members\"}" >/dev/null
   ok "assigned eng-baseline to all_members"
 fi

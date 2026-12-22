@@ -46,38 +46,38 @@ ORG=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/signup/organization" -H "Origin:
 ORG_ID=$(echo "$ORG" | jq -r .organizationId)
 ORG_SLUG=$(echo "$ORG" | jq -r .slug)
 
-curl -sf -b "$JAR_ADMIN" -X PATCH "$API/v1/organization-settings" \
+curl -sf -b "$JAR_ADMIN" -X PATCH "$API/v1/organization-settings" -H "Origin: $ADMIN_ORIGIN" \
   -H 'content-type: application/json' \
   -d '{"proxyMode":"local_proxy"}' >/dev/null
 
 MANIFEST=$(jq -n --arg url "http://127.0.0.1:$MOCK_PORT/" \
   '{apiVersion:"checkrail/v1",kind:"Bundle",metadata:{name:"proxy-test"},spec:{clientTargets:["cursor"],mcpServers:[{id:"mock",transport:"http",url:$url}]}}')
-BUNDLE_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundles" -H 'content-type: application/json' \
+BUNDLE_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundles" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' \
   -d '{"slug":"proxy-test","displayName":"Proxy test"}' | jq -r .bundle.id)
-VERSION_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundles/$BUNDLE_ID/versions" \
+VERSION_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundles/$BUNDLE_ID/versions" -H "Origin: $ADMIN_ORIGIN" \
   -H 'content-type: application/json' -d "{\"manifest\":$MANIFEST}" | jq -r .bundleVersion.id)
 
 signup "$JAR_SECURITY" Security "sec08-$SUFFIX@acme.com" "$PASS"
-SEC_BULK=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/organizations/$ORG_ID/invitations/bulk" \
+SEC_BULK=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/organizations/$ORG_ID/invitations/bulk" -H "Origin: $ADMIN_ORIGIN" \
   -H 'content-type: application/json' \
   -d "{\"csv\":\"email,role\\nsec08-$SUFFIX@acme.com,member\"}")
 SEC_INV=$(echo "$SEC_BULK" | jq -r '.results[0].invitationId')
 curl -sf -b "$JAR_SECURITY" -X POST "$API/api/auth/organization/accept-invitation" -H "Origin: $ORIGIN" \
   -H 'content-type: application/json' -d "{\"invitationId\":\"$SEC_INV\"}" >/dev/null
 SEC_MEMBER_ID=$(curl -sf -b "$JAR_ADMIN" "$API/v1/members" | jq -r ".members[] | select(.email==\"sec08-$SUFFIX@acme.com\") | .id")
-curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/members/$SEC_MEMBER_ID/product-roles" \
+curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/members/$SEC_MEMBER_ID/product-roles" -H "Origin: $ADMIN_ORIGIN" \
   -H 'content-type: application/json' -d '{"role":"security"}' >/dev/null
-REVIEW_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/review-requests" -H 'content-type: application/json' \
+REVIEW_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/review-requests" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' \
   -d "{\"bundleVersionId\":\"$VERSION_ID\"}" | jq -r .reviewRequest.id)
-curl -sf -b "$JAR_SECURITY" -X POST "$API/v1/review-requests/$REVIEW_ID/approve" >/dev/null
-curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundle-versions/$VERSION_ID/publish" >/dev/null
-curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/sync-assignments" -H 'content-type: application/json' \
+curl -sf -b "$JAR_SECURITY" -X POST "$API/v1/review-requests/$REVIEW_ID/approve" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' >/dev/null
+curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundle-versions/$VERSION_ID/publish" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' >/dev/null
+curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/sync-assignments" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' \
   -d "{\"bundleVersionId\":\"$VERSION_ID\",\"targetType\":\"all_members\"}" >/dev/null
 ok "published bundle + all_members assignment"
 
 step "employee device token"
 signup "$JAR_EMPLOYEE" Emp "emp08-$SUFFIX@acme.com" "$PASS"
-INV=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/organizations/$ORG_ID/invitations/bulk" \
+INV=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/organizations/$ORG_ID/invitations/bulk" -H "Origin: $ADMIN_ORIGIN" \
   -H 'content-type: application/json' \
   -d "{\"csv\":\"email,role\\nemp08-$SUFFIX@acme.com,member\"}")
 INV_ID=$(echo "$INV" | jq -r '.results[0].invitationId')

@@ -55,14 +55,14 @@ step "members, published bundle, cloud_gateway"
 signup "$JAR_EMPLOYEE" Emp "emp-ac-$SUFFIX@acme.com" "$PASS"
 signup "$JAR_SECURITY" Sec "sec-ac-$SUFFIX@acme.com" "$PASS"
 for who in emp sec; do
-  INV=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/organizations/$ORG_ID/invitations/bulk" -H 'content-type: application/json' \
+  INV=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/organizations/$ORG_ID/invitations/bulk" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' \
     -d "{\"csv\":\"email,role\\n$who-ac-$SUFFIX@acme.com,member\"}" | jq -r '.results[0].invitationId')
   JAR=$([ "$who" = emp ] && echo "$JAR_EMPLOYEE" || echo "$JAR_SECURITY")
   curl -sf -b "$JAR" -X POST "$API/api/auth/organization/accept-invitation" -H "Origin: $ORIGIN" -H 'content-type: application/json' \
     -d "{\"invitationId\":\"$INV\"}" >/dev/null
 done
 SEC_ID=$(curl -sf -b "$JAR_ADMIN" "$API/v1/members" | jq -r ".members[] | select(.email==\"sec-ac-$SUFFIX@acme.com\") | .id")
-curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/members/$SEC_ID/product-roles" -H 'content-type: application/json' -d '{"role":"security"}' >/dev/null
+curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/members/$SEC_ID/product-roles" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' -d '{"role":"security"}' >/dev/null
 MOCK_URL="${MOCK_URL:-}"
 if [ -z "$MOCK_URL" ]; then
   MOCK_PORT=$(node -e 'const n=require("net").createServer();n.listen(0,()=>{console.log(n.address().port);n.close()});')
@@ -71,14 +71,14 @@ if [ -z "$MOCK_URL" ]; then
   MOCK_URL="http://127.0.0.1:$MOCK_PORT/"
 fi
 MANIFEST=$(jq -n --arg url "$MOCK_URL" '{apiVersion:"checkrail/v1",kind:"Bundle",metadata:{name:"ac"},spec:{clientTargets:["cursor"],mcpServers:[{id:"mock",transport:"http",url:$url}]}}')
-BUNDLE_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundles" -H 'content-type: application/json' -d '{"slug":"ac","displayName":"AC"}' | jq -r .bundle.id)
-VERSION_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundles/$BUNDLE_ID/versions" -H 'content-type: application/json' -d "{\"manifest\":$MANIFEST}" | jq -r .bundleVersion.id)
-REVIEW_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/review-requests" -H 'content-type: application/json' -d "{\"bundleVersionId\":\"$VERSION_ID\"}" | jq -r .reviewRequest.id)
-curl -sf -b "$JAR_SECURITY" -X POST "$API/v1/review-requests/$REVIEW_ID/approve" >/dev/null
-curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundle-versions/$VERSION_ID/publish" >/dev/null
-curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/sync-assignments" -H 'content-type: application/json' \
+BUNDLE_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundles" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' -d '{"slug":"ac","displayName":"AC"}' | jq -r .bundle.id)
+VERSION_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundles/$BUNDLE_ID/versions" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' -d "{\"manifest\":$MANIFEST}" | jq -r .bundleVersion.id)
+REVIEW_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/review-requests" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' -d "{\"bundleVersionId\":\"$VERSION_ID\"}" | jq -r .reviewRequest.id)
+curl -sf -b "$JAR_SECURITY" -X POST "$API/v1/review-requests/$REVIEW_ID/approve" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' >/dev/null
+curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundle-versions/$VERSION_ID/publish" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' >/dev/null
+curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/sync-assignments" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' \
   -d "{\"bundleVersionId\":\"$VERSION_ID\",\"targetType\":\"all_members\"}" >/dev/null
-curl -sf -b "$JAR_ADMIN" -X PATCH "$API/v1/organization-settings" -H 'content-type: application/json' -d '{"proxyMode":"cloud_gateway"}' >/dev/null
+curl -sf -b "$JAR_ADMIN" -X PATCH "$API/v1/organization-settings" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' -d '{"proxyMode":"cloud_gateway"}' >/dev/null
 ok "bundle with mock upstream $MOCK_URL"
 
 VERIFIER=$(openssl rand -base64 48 | tr -d '\n=+/' | cut -c1-64)
@@ -147,8 +147,8 @@ if have_db; then
 fi
 curl -sf -b "$JAR_EMPLOYEE" "$API/v1/me/agent-client-requests" | jq -e '.requests[0].status == "open"' >/dev/null || fail "My requests"
 EMP_ID=$(curl -sf -b "$JAR_ADMIN" "$API/v1/members" | jq -r ".members[] | select(.email==\"emp-ac-$SUFFIX@acme.com\") | .id")
-PLATFORM=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/teams" -H 'content-type: application/json' -d '{"name":"Platform"}' | jq -r .team.id)
-curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/teams/$PLATFORM/members" -H 'content-type: application/json' -d "{\"memberId\":\"$EMP_ID\"}" >/dev/null
+PLATFORM=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/teams" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' -d '{"name":"Platform"}' | jq -r .team.id)
+curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/teams/$PLATFORM/members" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' -d "{\"memberId\":\"$EMP_ID\"}" >/dev/null
 curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/agent-client-allowlist/requests/$REQ_ID/approve" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' \
   -d "{\"teamIds\":[\"$PLATFORM\"]}" | jq -e '.closed == 1' >/dev/null || fail "approve for Teams"
 curl -sf -b "$JAR_EMPLOYEE" "$API/v1/me/agent-client-requests" | jq -e '.requests[0].status == "approved_for_teams"' >/dev/null || fail "My requests after approval"
@@ -156,16 +156,16 @@ GPT_TOKENS=$(token "$(authorize "$JAR_EMPLOYEE" "$GPT" "$GPT_CB" "$ENDPOINT")" "
 GPT_REFRESH=$(echo "$GPT_TOKENS" | jq -r .refresh_token)
 [ -n "$GPT_REFRESH" ] && [ "$GPT_REFRESH" != null ] || fail "Platform member refused after Approve for Teams: $GPT_TOKENS"
 [ "$(authorize_page "$JAR_SECURITY" "$GPT" "$GPT_CB")" = 403 ] && grep -q 'name="reason"' "$OUT" || fail "a Member outside Platform was let in"
-curl -sf -b "$JAR_ADMIN" -X DELETE "$API/v1/teams/$PLATFORM/members/$EMP_ID" >/dev/null
+curl -sf -b "$JAR_ADMIN" -X DELETE "$API/v1/teams/$PLATFORM/members/$EMP_ID" -H "Origin: $ADMIN_ORIGIN" >/dev/null
 STATUS=$(curl -s -o "$OUT" -w '%{http_code}' -X POST "$API/oauth/mcp/token" --data-urlencode "grant_type=refresh_token" \
   --data-urlencode "refresh_token=$GPT_REFRESH" --data-urlencode "client_id=$GPT")
 [ "$STATUS" = 400 ] && grep -q invalid_grant "$OUT" || fail "refresh after leaving Platform: $STATUS $(cat "$OUT")"
 ok "asked once (reason kept as text), approved for Platform, outsider refused, leaving the Team ends it at refresh"
 
 step "Block: live grants revoked, no request option"
-curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/teams/$PLATFORM/members" -H 'content-type: application/json' -d "{\"memberId\":\"$EMP_ID\"}" >/dev/null
+curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/teams/$PLATFORM/members" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' -d "{\"memberId\":\"$EMP_ID\"}" >/dev/null
 GPT_REFRESH=$(token "$(authorize "$JAR_EMPLOYEE" "$GPT" "$GPT_CB" "$ENDPOINT")" "$GPT_CB" "$GPT" | jq -r .refresh_token)
-BLOCKED=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/agent-client-allowlist/entries/$PENDING/block" -H "Origin: $ADMIN_ORIGIN")
+BLOCKED=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/agent-client-allowlist/entries/$PENDING/block" -H 'content-type: application/json' -H "Origin: $ADMIN_ORIGIN")
 [ "$(echo "$BLOCKED" | jq -r .revokedGrants)" -ge 1 ] || fail "block revoked nothing: $BLOCKED"
 [ "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$API/oauth/mcp/token" --data-urlencode "grant_type=refresh_token" \
   --data-urlencode "refresh_token=$GPT_REFRESH" --data-urlencode "client_id=$GPT")" = 400 ] || fail "blocked client refreshed"

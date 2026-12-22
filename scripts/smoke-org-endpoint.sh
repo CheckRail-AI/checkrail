@@ -56,7 +56,7 @@ ORG=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/signup/organization" -H "Origin:
 ORG_ID=$(echo "$ORG" | jq -r .organizationId)
 ORG_SLUG=$(echo "$ORG" | jq -r .slug)
 signup "$JAR_EMPLOYEE" Emp "emp-oe-$SUFFIX@acme.com" "$PASS"
-INV_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/organizations/$ORG_ID/invitations/bulk" -H 'content-type: application/json' \
+INV_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/organizations/$ORG_ID/invitations/bulk" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' \
   -d "{\"csv\":\"email,role\\nemp-oe-$SUFFIX@acme.com,member\"}" | jq -r '.results[0].invitationId')
 curl -sf -b "$JAR_EMPLOYEE" -X POST "$API/api/auth/organization/accept-invitation" -H "Origin: $ORIGIN" \
   -H 'content-type: application/json' -d "{\"invitationId\":\"$INV_ID\"}" >/dev/null
@@ -79,25 +79,25 @@ MANIFEST=$(jq -n --arg url "$MOCK_URL" '{apiVersion:"checkrail/v1",kind:"Bundle"
   {id:"keyed",transport:"http",url:"https://mcp.example.com/mcp",auth:{type:"static_headers",headers:{Authorization:"${KEYCHAIN:keyed_token}"}}},
   {id:"github",transport:"http",url:"https://api.githubcopilot.com/mcp/",auth:{type:"oauth",scopes:["repo"]}}
 ]}}')
-BUNDLE_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundles" -H 'content-type: application/json' \
+BUNDLE_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundles" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' \
   -d '{"slug":"hosted","displayName":"Hosted"}' | jq -r .bundle.id)
-VERSION_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundles/$BUNDLE_ID/versions" \
+VERSION_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundles/$BUNDLE_ID/versions" -H "Origin: $ADMIN_ORIGIN" \
   -H 'content-type: application/json' -d "{\"manifest\":$MANIFEST}" | jq -r .bundleVersion.id)
 [ -n "$VERSION_ID" ] && [ "$VERSION_ID" != null ] || fail "bundle version not created"
 signup "$JAR_SECURITY" Sec "sec-oe-$SUFFIX@acme.com" "$PASS"
-SEC_INV=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/organizations/$ORG_ID/invitations/bulk" -H 'content-type: application/json' \
+SEC_INV=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/organizations/$ORG_ID/invitations/bulk" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' \
   -d "{\"csv\":\"email,role\\nsec-oe-$SUFFIX@acme.com,member\"}" | jq -r '.results[0].invitationId')
 curl -sf -b "$JAR_SECURITY" -X POST "$API/api/auth/organization/accept-invitation" -H "Origin: $ORIGIN" \
   -H 'content-type: application/json' -d "{\"invitationId\":\"$SEC_INV\"}" >/dev/null
 MEMBERS=$(curl -sf -b "$JAR_ADMIN" "$API/v1/members")
 SEC_MEMBER_ID=$(echo "$MEMBERS" | jq -r ".members[] | select(.email==\"sec-oe-$SUFFIX@acme.com\") | .id")
 EMP_MEMBER_ID=$(echo "$MEMBERS" | jq -r ".members[] | select(.email==\"emp-oe-$SUFFIX@acme.com\") | .id")
-curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/members/$SEC_MEMBER_ID/product-roles" -H 'content-type: application/json' -d '{"role":"security"}' >/dev/null
-REVIEW_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/review-requests" -H 'content-type: application/json' \
+curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/members/$SEC_MEMBER_ID/product-roles" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' -d '{"role":"security"}' >/dev/null
+REVIEW_ID=$(curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/review-requests" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' \
   -d "{\"bundleVersionId\":\"$VERSION_ID\"}" | jq -r .reviewRequest.id)
-curl -sf -b "$JAR_SECURITY" -X POST "$API/v1/review-requests/$REVIEW_ID/approve" >/dev/null
-curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundle-versions/$VERSION_ID/publish" >/dev/null
-curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/sync-assignments" -H 'content-type: application/json' \
+curl -sf -b "$JAR_SECURITY" -X POST "$API/v1/review-requests/$REVIEW_ID/approve" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' >/dev/null
+curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/bundle-versions/$VERSION_ID/publish" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' >/dev/null
+curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/sync-assignments" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' \
   -d "{\"bundleVersionId\":\"$VERSION_ID\",\"targetType\":\"all_members\"}" >/dev/null
 ok "bundle published to all members (mock upstream $MOCK_URL)"
 
@@ -276,7 +276,7 @@ GRANT_ID=$(curl -sf -b "$JAR_ADMIN" "$API/v1/mcp-client-grants" | jq -r --arg r 
 curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/mcp-client-grants/$GRANT_ID/revoke" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' -d '{}' >/dev/null
 [ "$(gw "$ENDPOINT/mock" "$PS_ACCESS" "$LIST")" = 401 ] || fail "revoked grant still served"
 [ "$(gw "$ENDPOINT" "$ACCESS" "$LIST")" = 200 ] || fail "revoking one grant broke another"
-curl -sf -b "$JAR_ADMIN" -X PATCH "$API/v1/members/$EMP_MEMBER_ID/active" -H 'content-type: application/json' -d '{"active":false}' >/dev/null
+curl -sf -b "$JAR_ADMIN" -X PATCH "$API/v1/members/$EMP_MEMBER_ID/active" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' -d '{"active":false}' >/dev/null
 [ "$(gw "$ENDPOINT" "$ACCESS" "$LIST")" = 401 ] || fail "inactive member still served"
 ok "revocation and offboarding apply on the next request"
 

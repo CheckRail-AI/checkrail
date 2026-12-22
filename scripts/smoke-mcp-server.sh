@@ -128,14 +128,14 @@ curl -sf -b "$JAR" "$API/v1/audit-logs?targetType=bundle_version&targetId=$VERSI
 ok "bundle_version.create + submit_review attributed to the agent"
 
 step "solo reviewer approves own submission (note required)"
-[ "$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -X POST "$API/v1/review-requests/$REVIEW_ID/approve" -H "Origin: $ORIGIN" -H 'content-type: application/json' -d '{}')" = 400 ] \
+[ "$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -X POST "$API/v1/review-requests/$REVIEW_ID/approve" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' -d '{}')" = 400 ] \
   || fail "self-approval without a note was not refused"
-curl -sf -b "$JAR" -X POST "$API/v1/review-requests/$REVIEW_ID/approve" -H "Origin: $ORIGIN" -H 'content-type: application/json' \
+curl -sf -b "$JAR" -X POST "$API/v1/review-requests/$REVIEW_ID/approve" -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' \
   -d '{"note":"Solo reviewer: checked the draft."}' | jq -e '.selfApproved == true' >/dev/null || fail "solo self-approval"
 ok "approved, audited selfApproved"
 
 step "publish seeded CheckRail Admins (publishes its authoring SkillPack)"
-curl -sf -b "$JAR" -X POST "$API/v1/bundle-versions/$SEEDED_VERSION/publish" -H "Origin: $ORIGIN" | jq -e '.bundleVersion.status == "published"' >/dev/null \
+curl -sf -b "$JAR" -X POST "$API/v1/bundle-versions/$SEEDED_VERSION/publish" -H 'content-type: application/json' -H "Origin: $ADMIN_ORIGIN" | jq -e '.bundleVersion.status == "published"' >/dev/null \
   || fail "publish CheckRail Admins"
 ok "published"
 
