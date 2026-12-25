@@ -57,7 +57,8 @@ export const API_HTML_SECURITY_HEADERS: Readonly<Record<string, string>> = Objec
   'Content-Security-Policy': API_HTML_CSP,
   'X-Frame-Options': 'DENY',
   'X-Content-Type-Options': 'nosniff',
-  'Referrer-Policy': 'no-referrer',
+  // Not no-referrer: browsers then send `Origin: null` on form POSTs, which the consent routes reject.
+  'Referrer-Policy': 'same-origin',
   'Cache-Control': 'no-store',
 })
 
@@ -106,7 +107,7 @@ export function encode(value: string): string {
 
 /** A whole page: brand line, then `body` (trusted HTML the caller already encoded). */
 export function pageShell({ title, org, body }: { title: string; org?: string | null; body: string }): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="same-origin">
 <title>${encode(title)}</title><style>${CSS}</style></head><body>
 <div class="brand"><span class="s" aria-hidden="true">C</span><b>${encode(org || 'CheckRail')}</b>${org ? '<span class="muted">· secured by CheckRail</span>' : ''}</div>
 ${body}
