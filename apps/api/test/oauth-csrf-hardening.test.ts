@@ -430,7 +430,7 @@ describe('MR-7 HTTP + Postgres hardening (OAuth, CSRF, body-limit, four-eyes, RB
     assert.equal(res.status, 200, 'loopback redirect must render consent screen, never auto-302')
     assert.equal(res.headers.get('x-frame-options'), 'DENY')
     assert.equal(res.headers.get('x-content-type-options'), 'nosniff')
-    assert.equal(res.headers.get('referrer-policy'), 'no-referrer')
+    assert.equal(res.headers.get('referrer-policy'), 'same-origin')
     assert.equal(res.headers.get('cache-control'), 'no-store')
     const csp = res.headers.get('content-security-policy') ?? ''
     assert.match(csp, /frame-ancestors 'none'/)

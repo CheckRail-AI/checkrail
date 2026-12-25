@@ -100,7 +100,7 @@ export function buildApp(): Hono {
     if (contentType.toLowerCase().includes('text/html')) {
       if (!c.res.headers.has('X-Frame-Options')) c.res.headers.set('X-Frame-Options', 'DENY')
       if (!c.res.headers.has('X-Content-Type-Options')) c.res.headers.set('X-Content-Type-Options', 'nosniff')
-      if (!c.res.headers.has('Referrer-Policy')) c.res.headers.set('Referrer-Policy', 'no-referrer')
+      if (!c.res.headers.has('Referrer-Policy')) c.res.headers.set('Referrer-Policy', 'same-origin')
       if (!c.res.headers.has('Cache-Control')) c.res.headers.set('Cache-Control', 'no-store')
       if (!c.res.headers.has('Content-Security-Policy')) c.res.headers.set('Content-Security-Policy', API_HTML_CSP)
     }

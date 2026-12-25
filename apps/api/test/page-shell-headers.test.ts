@@ -17,21 +17,21 @@ const {
 const { safeJsonForScript, signInForm } = await import('../src/lib/sign-in-form.js')
 
 describe('API HTML page-shell security headers', () => {
-  it('pageShell sets meta referrer=no-referrer and HTML-encodes title and org', () => {
+  it('pageShell sets meta referrer=same-origin and HTML-encodes title and org', () => {
     const html = pageShell({
       title: 'Allow <Evil> "Tool"',
       org: 'Acme & Co <script>',
       body: '<main><p>ok</p></main>',
     })
-    assert.ok(html.includes('<meta name="referrer" content="no-referrer">'))
+    assert.ok(html.includes('<meta name="referrer" content="same-origin">'))
     assert.ok(html.includes('<title>Allow &lt;Evil&gt; &quot;Tool&quot;</title>'))
     assert.ok(html.includes('<b>Acme &amp; Co &lt;script&gt;</b>'))
   })
 
-  it('API_HTML_SECURITY_HEADERS includes strict CSP, anti-clickjacking, nosniff, no-referrer, and no-store', () => {
+  it('API_HTML_SECURITY_HEADERS includes strict CSP, anti-clickjacking, nosniff, same-origin, and no-store', () => {
     assert.equal(API_HTML_SECURITY_HEADERS['X-Frame-Options'], 'DENY')
     assert.equal(API_HTML_SECURITY_HEADERS['X-Content-Type-Options'], 'nosniff')
-    assert.equal(API_HTML_SECURITY_HEADERS['Referrer-Policy'], 'no-referrer')
+    assert.equal(API_HTML_SECURITY_HEADERS['Referrer-Policy'], 'same-origin')
     assert.equal(API_HTML_SECURITY_HEADERS['Cache-Control'], 'no-store')
     assert.ok(API_HTML_CSP.includes("frame-ancestors 'none'"))
     assert.ok(API_HTML_CSP.includes("default-src 'none'"))
@@ -62,7 +62,7 @@ describe('API HTML page-shell security headers', () => {
       assert.ok(res.headers.get('content-type')?.startsWith('text/html'))
       assert.equal(res.headers.get('x-frame-options'), 'DENY')
       assert.equal(res.headers.get('x-content-type-options'), 'nosniff')
-      assert.equal(res.headers.get('referrer-policy'), 'no-referrer')
+      assert.equal(res.headers.get('referrer-policy'), 'same-origin')
       assert.equal(res.headers.get('cache-control'), 'no-store')
       assert.ok(res.headers.get('content-security-policy')?.includes("frame-ancestors 'none'"))
     }
@@ -78,7 +78,7 @@ describe('API HTML page-shell security headers', () => {
     assert.equal(htmlRes.status, 200)
     assert.equal(htmlRes.headers.get('x-frame-options'), 'DENY')
     assert.equal(htmlRes.headers.get('x-content-type-options'), 'nosniff')
-    assert.equal(htmlRes.headers.get('referrer-policy'), 'no-referrer')
+    assert.equal(htmlRes.headers.get('referrer-policy'), 'same-origin')
     assert.equal(htmlRes.headers.get('cache-control'), 'no-store')
     assert.ok(htmlRes.headers.get('content-security-policy')?.includes("frame-ancestors 'none'"))
 
