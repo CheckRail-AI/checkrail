@@ -27,7 +27,7 @@ services:
       retries: 10
 
   api:
-    image: ${CHECKRAIL_IMAGE_REGISTRY:-ghcr.io/checkrail-ai/checkrail}/api:${CHECKRAIL_VERSION:-v0.1.0} # x-release-please-version
+    image: ${CHECKRAIL_IMAGE_REGISTRY:-ghcr.io/checkrail-ai/checkrail}/api:${CHECKRAIL_VERSION:-v0.1.1} # x-release-please-version
     restart: unless-stopped
     build:
       context: ../..
@@ -98,7 +98,7 @@ services:
       retries: 3
 
   gateway:
-    image: ${CHECKRAIL_IMAGE_REGISTRY:-ghcr.io/checkrail-ai/checkrail}/gateway:${CHECKRAIL_VERSION:-v0.1.0} # x-release-please-version
+    image: ${CHECKRAIL_IMAGE_REGISTRY:-ghcr.io/checkrail-ai/checkrail}/gateway:${CHECKRAIL_VERSION:-v0.1.1} # x-release-please-version
     restart: unless-stopped
     build:
       context: ../..
@@ -153,7 +153,7 @@ services:
       retries: 3
 
   admin:
-    image: ${CHECKRAIL_IMAGE_REGISTRY:-ghcr.io/checkrail-ai/checkrail}/admin:${CHECKRAIL_VERSION:-v0.1.0} # x-release-please-version
+    image: ${CHECKRAIL_IMAGE_REGISTRY:-ghcr.io/checkrail-ai/checkrail}/admin:${CHECKRAIL_VERSION:-v0.1.1} # x-release-please-version
     restart: unless-stopped
     build:
       context: ../..
@@ -174,7 +174,7 @@ services:
   # CONNECTOR_HOST_URL set for api, gateway and here, and CONNECTOR_HOST_SECRET (32+ chars) shared by gateway and here.
   connector-host:
     profiles: [connectors]
-    image: ${CHECKRAIL_IMAGE_REGISTRY:-ghcr.io/checkrail-ai/checkrail}/connector-host:${CHECKRAIL_VERSION:-v0.1.0} # x-release-please-version
+    image: ${CHECKRAIL_IMAGE_REGISTRY:-ghcr.io/checkrail-ai/checkrail}/connector-host:${CHECKRAIL_VERSION:-v0.1.1} # x-release-please-version
     restart: unless-stopped
     build:
       context: ../..
