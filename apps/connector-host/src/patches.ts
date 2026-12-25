@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { registerHooks } from 'node:module'
 
 /**
- * Env-only vendor servers (ADR-0027 §5). Mailgun, Brave Search and Postmark read their key from
+ * Env-only vendor servers (ADR-0027 §5). Brave Search and Postmark read their key from
  * env into a module constant, so one process could only ever serve one org. These load-time
  * edits make each read the credential of the request being served instead.
  *
@@ -30,10 +30,6 @@ const readOptional = (name: string) => `(${read(name, '')} || undefined)`
 type Edit = [from: string | RegExp, to: string, count: number]
 
 export const PATCHES: Record<string, Edit[]> = {
-  '/@mailgun/mcp-server/dist/api.js': [
-    ['Buffer.from(`api:${MAILGUN_API_KEY}`)', `Buffer.from(\`api:\${${read('mailgun.key')}}\`)`, 1],
-    ['hostname: MAILGUN_API_HOSTNAME,', `hostname: ${read('mailgun.host')},`, 1],
-  ],
   '/@brave/brave-search-mcp-server/dist/config.js': [
     // No .env from the working directory.
     ['dotenv.config({ debug: false, quiet: true });', '', 1],

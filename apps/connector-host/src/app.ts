@@ -148,20 +148,18 @@ export async function iterable(baseUrl: string): Promise<Build> {
   }
 }
 
-/** Mailgun: one patched module serves both regions; the host is part of the request's credential. */
+/** Mailgun takes the key and region host per server, so each request's config reaches only its own tools. */
 export async function mailgun(host: string): Promise<Build> {
-  const [{ createMailgunServer, registerMailgunTools }, { loadOpenApiSpec }, { OPENAPI_YAML }] = await Promise.all([
+  const [{ buildToolCatalog, createMailgunServer }, { loadOpenApiSpec }, { hostedConfig, OPENAPI_YAML }] = await Promise.all([
     import('@mailgun/mcp-server/dist/server.js'),
     import('@mailgun/mcp-server/dist/openapi.js'),
     import('@mailgun/mcp-server/dist/config.js'),
   ])
-  const spec = loadOpenApiSpec(OPENAPI_YAML)
+  const catalog = buildToolCatalog(loadOpenApiSpec(OPENAPI_YAML), 'all')
   return (headers) => {
     const key = bearerToken(headers.authorization)
     if (!key) return { error: 'Mailgun needs the connector’s shared credential: Token, with a Mailgun API key.' }
-    const server = createMailgunServer()
-    registerMailgunTools(server, spec, 'all')
-    return { server, credential: { 'mailgun.key': key, 'mailgun.host': host } }
+    return { server: createMailgunServer(catalog, hostedConfig(key, host)) }
   }
 }
 
