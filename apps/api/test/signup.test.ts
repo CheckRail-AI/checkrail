@@ -9,6 +9,7 @@ const { prismaBase: db } = await import('../src/db.js')
 const { env } = await import('../src/env.js')
 const { auth } = await import('../src/auth.js')
 const { me } = await import('../src/routes/me.js')
+const { home } = await import('../src/routes/home.js')
 const { signup } = await import('../src/routes/signup.js')
 const lib = await import('../src/lib/org-domain.js')
 const { signInLink } = await import('../src/lib/onboarding.js')
@@ -243,6 +244,12 @@ describe('self-serve sign-up (HTTP + Postgres)', () => {
     assert.equal((await steps()).sso!.done, false, 'the domain is not verified yet')
     await db.organizationDomain.updateMany({ where: { organizationId: org }, data: { verifiedDomain: dom, verifiedAt: new Date() } })
     assert.deepEqual((await steps()).sso, { done: true, skipped: false, note: `Signed in with Google Workspace at ${dom}` })
+    const homeData = async () =>
+      (await (await home.request('/v1/home', { headers: { cookie: u.cookie } })).json()) as {
+        members: { sso: string | null }
+        week: { calls: number; denied: number; people: number }
+      }
+    assert.equal((await homeData()).members.sso, 'Google Workspace')
     await db.account.update({ where: { id: account.id }, data: { idToken: idToken({}) } })
     assert.equal((await steps()).sso!.done, false, 'a personal Google account on a work address does not count')
 
@@ -265,15 +272,25 @@ describe('self-serve sign-up (HTTP + Postgres)', () => {
     assert.deepEqual(await hidden(u.cookie), ['guide'])
     assert.deepEqual(await hidden(mate.cookie), [])
 
+    // Home's week: every call counted, people once each, nothing older than 7 days.
+    const [owner] = await db.member.findMany({ where: { organizationId: org, userId: u.id } })
+    const event = (memberId: string, status: string, daysAgo: number) => ({
+      organizationId: org, memberId, mcpServerId: 'github', toolName: 't', durationMs: 1, status, startedAt: new Date(Date.now() - daysAgo * 86_400_000),
+    })
+    await db.invocationEvent.createMany({
+      data: [event(owner!.id, 'ok', 1), event(owner!.id, 'denied', 6), event(`mate-${run}`, 'ok', 2), event(`mate-${run}`, 'denied', 8)],
+    })
+    assert.deepEqual((await homeData()).week, { calls: 3, denied: 1, people: 2 })
+    await db.invocationEvent.deleteMany({ where: { organizationId: org } })
+
     // A team of two is done when both have connected, not at three.
-    const [first] = await db.member.findMany({ where: { organizationId: org, userId: u.id } })
     const client = await db.mcpOAuthClient.create({ data: { clientId: `gws-${run}`, clientName: 'Test', redirectUris: [] } })
     try {
       const grant = (memberId: string) =>
         db.mcpClientGrant.create({
           data: { organizationId: org, memberId, oauthClientId: client.clientId, kind: 'gateway', resource: 'r', expiresAt: new Date(Date.now() + 60_000) },
         })
-      await grant(first!.id)
+      await grant(owner!.id)
       assert.equal((await steps()).team!.done, false)
       await grant(`mate-${run}`)
       assert.equal((await steps()).team!.done, true)

@@ -52,12 +52,17 @@ test.describe('console (the Agent Identity design)', () => {
     await expect(page.getByText('Who is asking?')).toBeVisible()
     await expect(page.getByRole('button', { name: /^Hide (guide|welcome)$/ })).toHaveCount(0)
 
+    // Two quick toggles on a slow connection: the second must not undo the first.
+    await page.route('**/v1/me/home', async (route) => {
+      await new Promise((r) => setTimeout(r, 500))
+      await route.continue()
+    })
     await page.getByRole('button', { name: 'Customize' }).click()
     await page.getByRole('menuitemcheckbox', { name: 'Setup guide' }).click()
-    await expect(page.getByRole('progressbar', { name: 'Setup progress' })).toBeVisible()
     await page.getByRole('menuitemcheckbox', { name: 'Welcome and stats' }).click()
-    await expect(page.getByRole('button', { name: 'Hide welcome' })).toHaveCount(1)
     await page.keyboard.press('Escape')
+    await expect(page.getByRole('button', { name: 'Hide welcome' })).toBeVisible()
+    await expect(page.getByRole('progressbar', { name: 'Setup progress' })).toBeVisible()
     await expect(nav.getByRole('link', { name: /^Get started/ })).toBeVisible()
   })
 

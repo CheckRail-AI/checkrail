@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowRight } from 'lucide-react'
 import { apiFetch, ApiError } from '@/lib/api'
 import type { HomeSection } from '@/lib/rbac'
@@ -143,12 +143,22 @@ export async function skipStep(key: StepKey, skipped: boolean) {
 export function useHomeSections() {
   const { me, refresh } = useSession()
   const hidden = me?.homeHidden ?? []
+  // A second toggle before the first is saved builds on it, and is sent after it.
+  const latest = useRef<HomeSection[] | null>(null)
+  const queue = useRef<Promise<unknown>>(Promise.resolve())
   return {
     isHidden: (section: HomeSection) => hidden.includes(section),
     setHidden: async (section: HomeSection, hide: boolean) => {
-      const next = [...hidden.filter((s) => s !== section), ...(hide ? [section] : [])]
-      await apiFetch('/v1/me/home', { method: 'PUT', body: JSON.stringify({ hidden: next }) })
-      await refresh()
+      const next = [...(latest.current ?? hidden).filter((s) => s !== section), ...(hide ? [section] : [])]
+      latest.current = next
+      const save = queue.current.then(() => apiFetch('/v1/me/home', { method: 'PUT', body: JSON.stringify({ hidden: next }) }))
+      queue.current = save.catch(() => undefined)
+      try {
+        await save
+        await refresh()
+      } finally {
+        if (latest.current === next) latest.current = null
+      }
     },
   }
 }

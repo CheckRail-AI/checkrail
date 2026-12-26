@@ -156,13 +156,13 @@ export function AppSidebar() {
       apiFetch<Onboarding>('/v1/me/onboarding')
         .then((data) => setSetup(progress(data)))
         .catch(() => undefined)
-    void loadOnboarding()
+    if (!guideHidden) void loadOnboarding()
     apiFetch<{ openCount: number }>('/v1/agent-client-allowlist/requests')
       .then((r) => setOpenRequests(r.openCount))
       .catch(() => undefined)
-    window.addEventListener('checkrail:onboarding-changed', loadOnboarding)
+    if (!guideHidden) window.addEventListener('checkrail:onboarding-changed', loadOnboarding)
     return () => window.removeEventListener('checkrail:onboarding-changed', loadOnboarding)
-  }, [isAdmin, pathname])
+  }, [isAdmin, guideHidden, pathname])
   useEffect(() => {
     if (!isSecurity) return
     // ponytail: counts the whole pending list; a count endpoint is the upgrade if queues grow.
