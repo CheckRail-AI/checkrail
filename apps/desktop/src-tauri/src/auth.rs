@@ -8,7 +8,8 @@ use tokio::net::TcpListener;
 
 use crate::api_client::{self, TokenPair};
 
-const LOGIN_TIMEOUT_SECS: u64 = 300;
+/// Longer than the 15 minutes an emailed sign-in link works, so a slow email still gets back here.
+const LOGIN_TIMEOUT_SECS: u64 = 20 * 60;
 const CALLBACK_READ_TIMEOUT_SECS: u64 = 5;
 
 const SUCCESS_HTML: &str = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Signed in</title>\
@@ -157,7 +158,7 @@ pub async fn browser_login(
         wait_for_callback(listener, &state),
     )
     .await
-    .map_err(|_| "sign-in timed out — no browser callback within 5 minutes".to_string())??;
+    .map_err(|_| "sign-in timed out — no browser callback within 20 minutes".to_string())??;
 
     api_client::exchange_code(http, api_url, &code, &verifier, &redirect_uri)
         .await

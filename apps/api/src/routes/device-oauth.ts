@@ -43,8 +43,13 @@ function ssoErrorCode(q: AuthorizeQuery): string | undefined {
 function loginPage(returnTo: string, error: string): string {
   return pageShell({
     title: 'Sign in',
-    body: `<main class="narrow"><div class="stack"><h1>Sign in to set up CheckRail Agent</h1><p class="muted">Use your company account. This laptop gets your organization’s managed configuration.</p></div>
-${signInForm(returnTo, `${returnTo}&${SSO_ERROR_MARKER}`, error)}</main>`,
+    body: signInForm({
+      heading: 'Sign in to set up CheckRail Agent',
+      intro: 'Use your company account. This laptop gets your organization’s managed configuration.',
+      returnTo,
+      errorReturn: `${returnTo}&${SSO_ERROR_MARKER}`,
+      error,
+    }),
   })
 }
 
