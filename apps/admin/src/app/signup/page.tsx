@@ -45,10 +45,15 @@ export default function SignupPage() {
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault()
     setLoading(true)
-    const ok = await sendLink().finally(() => setLoading(false))
-    if (!ok) return
-    trackEvent('signup_magic_link_requested')
-    setSent(true)
+    try {
+      if (!(await sendLink())) return
+      trackEvent('signup_magic_link_requested')
+      setSent(true)
+    } catch {
+      setError('Could not reach CheckRail. Try again.')
+    } finally {
+      setLoading(false)
+    }
   }
 
   if (sent) {

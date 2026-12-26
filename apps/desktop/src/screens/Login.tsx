@@ -6,9 +6,13 @@ export function Login({ onView }: { onView: (v: AppView) => void }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const attempt = useRef(0)
+  const openedAt = useRef(0)
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
+    // A double click must not open two sign-in tabs.
+    if (busy && Date.now() - openedAt.current < 2_000) return
+    openedAt.current = Date.now()
     // Asking again leaves the earlier browser tab working, so only the latest attempt may report a failure.
     const mine = ++attempt.current
     setBusy(true)

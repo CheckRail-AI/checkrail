@@ -133,7 +133,7 @@ addEventListener('focus', async () => {
   if ($('sent').hidden) return
   const res = await fetch('/api/auth/get-session', { credentials: 'include' }).catch(() => null)
   const session = res && res.ok ? await res.json().catch(() => null) : null
-  if (session && session.user.email.toLowerCase() === email.toLowerCase()) show('done')
+  if (!$('sent').hidden && session && session.user.email.toLowerCase() === email.toLowerCase()) show('done')
 })
 </script>`
 }

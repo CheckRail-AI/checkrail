@@ -49,13 +49,17 @@ export function CheckEmail({
   }, [wait])
 
   useEffect(() => {
+    let active = true
     async function onFocus() {
       const { data } = await authClient.getSession().catch(() => ({ data: null }))
       // Only as this address: the browser may already hold someone else's session.
-      if (data?.user.email.toLowerCase() === email.trim().toLowerCase()) onSignedIn()
+      if (active && data?.user.email.toLowerCase() === email.trim().toLowerCase()) onSignedIn()
     }
     window.addEventListener('focus', onFocus)
-    return () => window.removeEventListener('focus', onFocus)
+    return () => {
+      active = false
+      window.removeEventListener('focus', onFocus)
+    }
   }, [email, onSignedIn])
 
   async function resend() {

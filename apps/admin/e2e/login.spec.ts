@@ -3,7 +3,7 @@ import { signIn, signInLinkFor } from './sign-in'
 
 const ADMIN_EMAIL = process.env.SEED_ADMIN_EMAIL ?? 'admin@acme.local'
 const API = process.env.API_URL ?? 'http://localhost:3001'
-/** The page the desktop agent opens; MCP OAuth renders the same form. */
+/** The page CheckRail Agent opens; MCP OAuth renders the same form. */
 const DEVICE_SIGN_IN = `${API}/device/authorize?${new URLSearchParams({
   client_id: 'desktop',
   code_challenge: 'x'.repeat(43),
@@ -22,7 +22,7 @@ test.describe('email-first login', () => {
 
   for (const [name, url] of [
     ['console', '/login'],
-    ['agent', DEVICE_SIGN_IN],
+    ['CheckRail Agent', DEVICE_SIGN_IN],
   ] as const) {
     test(`${name}: "Check your email" replaces the form, and the address can be changed`, async ({ page }) => {
       await page.goto(url)
@@ -55,6 +55,17 @@ test.describe('email-first login', () => {
       await expect(page.getByRole('status').filter({ hasText: 'Sent again' })).toBeVisible()
     })
   }
+
+  test('sign-up says when the link could not be asked for', async ({ page }) => {
+    await page.route('**/v1/public/auth-config', (route) => route.fulfill({ json: { emailEnabled: true, selfServeSignup: true, google: false } }))
+    await page.route('**/sign-in/magic-link', (route) => route.abort())
+    await page.goto('/signup')
+    await page.getByLabel('Your name').fill('Jo')
+    await page.getByLabel('Work email').fill('jo@nobody.test')
+    await page.getByRole('button', { name: 'Email me a sign-in link' }).click()
+    await expect(page.getByText('Could not reach CheckRail')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Email me a sign-in link' })).toBeEnabled()
+  })
 
   test('the waiting tab moves on once the link is opened in another tab', async ({ page, context }) => {
     const since = Date.now()
