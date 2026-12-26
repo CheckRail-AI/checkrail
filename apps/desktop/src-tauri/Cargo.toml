@@ -1,6 +1,6 @@
 [package]
 name = "CheckRail"
-version = "0.1.1"
+version = "0.1.2"
 description = "Managed AI configuration agent"
 license = "AGPL-3.0-only"
 edition = "2021"
