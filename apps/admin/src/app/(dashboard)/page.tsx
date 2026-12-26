@@ -10,7 +10,7 @@ import { OutcomeBadge } from '@/components/usage/outcomes'
 import { apiFetch } from '@/lib/api'
 import { useSession } from '@/lib/session'
 
-/** Connectors listed under Needs you before the rest fold into one link. */
+/** Connectors with tool changes listed under Needs you before the rest fold. */
 const MAX_TOOL_CHANGES = 4
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -80,6 +80,7 @@ export default function HomePage() {
   const [requests, setRequests] = useState<AiToolRequest[]>([])
   const [teams, setTeams] = useState<{ id: string; name: string }[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [allChanges, setAllChanges] = useState(false)
 
   // Home is the admin's map; everyone else lands where their work is.
   useEffect(() => {
@@ -174,7 +175,7 @@ export default function HomePage() {
                 cta="Open policy"
               />
             ))}
-            {data.needsYou.toolChanges.slice(0, MAX_TOOL_CHANGES).map((t) => (
+            {data.needsYou.toolChanges.slice(0, allChanges ? undefined : MAX_TOOL_CHANGES).map((t) => (
               <NeedsLink
                 key={`changes:${t.slug}`}
                 href={`/connectors/${encodeURIComponent(t.slug)}?tab=changes`}
@@ -187,13 +188,10 @@ export default function HomePage() {
                 cta="Review"
               />
             ))}
-            {data.needsYou.toolChanges.length > MAX_TOOL_CHANGES ? (
-              <NeedsLink
-                href="/connectors?filter=changes"
-                title={`${data.needsYou.toolChanges.length - MAX_TOOL_CHANGES} more with tool changes`}
-                sub="Connectors whose tools need a decision"
-                cta="See all"
-              />
+            {data.needsYou.toolChanges.length > MAX_TOOL_CHANGES && !allChanges ? (
+              <button type="button" className="btn btn-sm self-start" onClick={() => setAllChanges(true)}>
+                Show {data.needsYou.toolChanges.length - MAX_TOOL_CHANGES} more with tool changes
+              </button>
             ) : null}
           </section>
 

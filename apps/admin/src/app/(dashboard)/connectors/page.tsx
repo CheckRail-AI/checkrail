@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { useRouter } from 'next/navigation'
 import { Plug, Plus } from 'lucide-react'
 import { ConnectorStatusBadge } from '@/components/connectors/status'
 import { SIGN_IN, hostOf, type CatalogConnector, type Connector, type DeviceOnlyServer, type TeamRef } from '@/components/connectors/types'
@@ -34,18 +34,18 @@ interface Row {
   linked: React.ReactNode
   calls: number | null
   toolChanges: number
+  changesHref: string
 }
 
 /** Connectors: every connector with its lifecycle, rules, who can use it and how much it is used. */
 export default function ConnectorsPage() {
   const { hasRole, me, loading } = useSession()
   const router = useRouter()
-  const params = useSearchParams()
   const [data, setData] = useState<{ members: number; connectors: Connector[]; deviceOnly: DeviceOnlyServer[] } | null>(null)
   const [teams, setTeams] = useState<TeamRef[]>([])
   const [catalog, setCatalog] = useState<CatalogConnector[]>([])
   const [error, setError] = useState<string | null>(null)
-  const [filter, setFilter] = useState<Filter>(params.get('filter') === 'changes' ? 'changes' : 'all')
+  const [filter, setFilter] = useState<Filter>('all')
   const [q, setQ] = useState('')
   const [page, setPage] = useState(0)
   const allowed = hasRole('editor') || hasRole('security')
@@ -128,6 +128,7 @@ export default function ConnectorsPage() {
               ),
             calls: live ? (c.calls7d ?? 0) : null,
             toolChanges: c.toolChanges ?? 0,
+            changesHref: `/connectors/${c.slug}?tab=changes`,
           }
         }),
         ...data.deviceOnly.map(
@@ -150,7 +151,8 @@ export default function ConnectorsPage() {
               </Link>
             ),
             calls: licensed ? d.calls7d : null,
-            toolChanges: 0,
+            toolChanges: d.toolChanges,
+            changesHref: `/connectors/${encodeURIComponent(d.slug)}?tab=changes`,
           }),
         ),
       ]
@@ -271,7 +273,7 @@ export default function ConnectorsPage() {
                       <span className="flex flex-wrap items-center gap-1.5">
                         {r.status}
                         {r.toolChanges ? (
-                          <Link className="badge b-key no-underline" href={`${r.href}?tab=changes`}>
+                          <Link className="badge b-key no-underline" href={r.changesHref}>
                             {r.toolChanges} to review
                           </Link>
                         ) : null}

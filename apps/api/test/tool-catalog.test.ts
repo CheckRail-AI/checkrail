@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict'
-import { after, describe, it } from 'node:test'
+import { after, before, describe, it } from 'node:test'
 
 process.env.DATABASE_URL ??= 'postgresql://mcpe:mcpe@localhost:5433/mcpe'
 process.env.BETTER_AUTH_SECRET ??= 'test-secret'
 process.env.DEVICE_JWT_SECRET ??= 'test-device-secret'
+process.env.CHECKRAIL_OPEN_SIGNUP = '1'
 
 const { prisma } = await import('../src/db.js')
+const { env } = await import('../src/env.js')
+const { auth } = await import('../src/auth.js')
+const { toolCatalog } = await import('../src/routes/tool-catalog.js')
 const { recordToolCatalog } = await import('@checkrail-ai/mcp-governance/catalog-store')
 const { decisionCount, loadToolChanges } = await import('../src/lib/tool-changes.js')
 
@@ -20,8 +24,10 @@ const counts = async () => ({
 })
 
 after(async () => {
-  await prisma.mcpToolCatalogChange.deleteMany({ where: { organizationId } })
-  await prisma.mcpToolCatalogEntry.deleteMany({ where: { organizationId } })
+  const where = { organizationId: { in: [organizationId, `${organizationId}-http`] } }
+  await prisma.mcpToolCatalogChange.deleteMany({ where })
+  await prisma.mcpToolCatalogEntry.deleteMany({ where })
+  await prisma.toolPolicyRule.deleteMany({ where })
   await prisma.$disconnect()
 })
 
@@ -101,7 +107,6 @@ describe('tool changes to review', () => {
     prisma.toolPolicyRule.create({
       data: { organizationId, mcpServerId, selectorKind: 'name', toolName, subjectKind: 'all_members', subjectId: '', effect: 'deny' },
     })
-  after(() => prisma.toolPolicyRule.deleteMany({ where: { organizationId } }))
 
   it('a first listing is one decision, however many tools it has; later tools are their own', async () => {
     await see('first', [readOnly('list'), destructive('drop'), tool('mystery')], true)
@@ -164,5 +169,94 @@ describe('tool changes to review', () => {
     await see('held', [readOnly('purge')])
     const purge = (await load('held')).get('purge')!
     assert.deepEqual([purge.reachNow, purge.reachAfter, purge.needsDecision], ['nobody', 'everyone', true])
+  })
+
+  it('flags only a rule naming the tool as an exception a deny for everyone would not reach', async () => {
+    await see('excepted', [])
+    await see('excepted', [readOnly('seed')], true)
+    await see('excepted', [readOnly('seed'), destructive('wide'), destructive('named')])
+    const team = { organizationId, mcpServerId: 'excepted', subjectKind: 'team' as const, subjectId: 'team-1', effect: 'allow' as const }
+    await prisma.toolPolicyRule.create({ data: { ...team, selectorKind: 'any', toolName: '' } })
+    await prisma.toolPolicyRule.create({ data: { ...team, selectorKind: 'name', toolName: 'named' } })
+    await deny('excepted', 'wide')
+    await deny('excepted', 'named')
+    const changes = await load('excepted')
+    assert.deepEqual([changes.get('wide')!.hasException, changes.get('wide')!.reachNow], [false, 'nobody'])
+    assert.deepEqual([changes.get('named')!.hasException, changes.get('named')!.reachNow], [true, 'some'])
+  })
+})
+
+describe('tool change routes (HTTP + Postgres)', () => {
+  const orgId = `${organizationId}-http`
+  const run = orgId.replace(/\W/g, '')
+  const cookies: Record<string, string> = {}
+  const userIds: string[] = []
+  const see = (server: string, tools: object[], org = orgId) =>
+    recordToolCatalog(prisma, { organizationId: org, mcpServerId: server, proxyMode: 'cloud_gateway', tools: tools as ReturnType<typeof tool>[] })
+  const list = async (who: string, server: string) => {
+    const res = await toolCatalog.request(`/v1/mcp-servers/${server}/tool-changes`, { headers: { cookie: cookies[who]! } })
+    return { status: res.status, body: (await res.json()) as { changes: { toolName: string; changeIds: string[]; before: object | null; after: object | null }[] } }
+  }
+  const acknowledge = async (who: string, body: object, origin = env.adminOrigin) => {
+    const res = await toolCatalog.request('/v1/tool-catalog-changes/acknowledge', {
+      method: 'POST',
+      headers: { cookie: cookies[who]!, origin, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    return { status: res.status, body: (await res.json()) as { acknowledged?: number } }
+  }
+
+  before(async () => {
+    await prisma.organization.create({ data: { id: orgId, name: 'Changes', slug: run, createdAt: new Date() } })
+    for (const role of ['security', 'editor'] as const) {
+      const res = await auth.api.signUpEmail({ body: { email: `${role}-${run}@acme.test`, password: 'Sup3rSecret!Pass', name: role }, asResponse: true })
+      cookies[role] = res.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ')
+      const userId = ((await res.json()) as { user: { id: string } }).user.id
+      userIds.push(userId)
+      await prisma.member.create({ data: { id: `${role}-${run}`, organizationId: orgId, userId, role: 'member', createdAt: new Date(), active: true } })
+      await prisma.productRoleAssignment.create({ data: { organizationId: orgId, memberId: `${role}-${run}`, role } })
+    }
+    await prisma.session.updateMany({ where: { userId: { in: userIds } }, data: { activeOrganizationId: orgId } })
+    for (const server of ['one', 'two']) {
+      await see(server, [tool('text'), tool('schema')])
+      await see(server, [tool('text', 'edited'), { ...tool('schema'), inputSchema: { type: 'object', properties: { q: {} } } }])
+    }
+  })
+  after(async () => {
+    const where = { organizationId: orgId }
+    await prisma.auditLog.deleteMany({ where })
+    await prisma.productRoleAssignment.deleteMany({ where })
+    await prisma.member.deleteMany({ where })
+    await prisma.user.deleteMany({ where: { id: { in: userIds } } })
+    await prisma.organization.deleteMany({ where: { id: orgId } })
+  })
+
+  it('needs the security role, and the console origin to write', async () => {
+    assert.equal((await list('editor', 'one')).status, 403)
+    assert.equal((await acknowledge('editor', { mcpServerId: 'one', changeIds: ['x'] })).status, 403)
+    assert.equal((await acknowledge('security', { mcpServerId: 'one', changeIds: ['x'] }, 'https://elsewhere.test')).status, 403)
+    assert.equal((await acknowledge('security', { mcpServerId: 'one', changeIds: [] })).status, 400)
+  })
+
+  it('sends schemas only where they differ', async () => {
+    const { status, body } = await list('security', 'one')
+    assert.equal(status, 200)
+    const of = (name: string) => body.changes.find((ch) => ch.toolName === name)!
+    assert.ok('inputSchema' in of('schema').before! && 'inputSchema' in of('schema').after!)
+    assert.ok(!('inputSchema' in of('text').before!) && !('inputSchema' in of('text').after!))
+  })
+
+  it('acknowledges exactly the given changes, on that server and in that org', async () => {
+    const shown = (await list('security', 'one')).body.changes.flatMap((ch) => ch.changeIds)
+    // One that lands after the page was read stays open.
+    await see('one', [tool('text', 'edited'), { ...tool('schema'), inputSchema: { type: 'object', properties: { q: {} } } }, tool('late')])
+    await see('one', [tool('x')], organizationId)
+    await see('one', [tool('x', 'edited')], organizationId)
+    const foreign = (await prisma.mcpToolCatalogChange.findFirstOrThrow({ where: { organizationId, mcpServerId: 'one' } })).id
+    assert.equal((await acknowledge('security', { mcpServerId: 'two', changeIds: shown })).body.acknowledged, 0)
+    assert.equal((await acknowledge('security', { mcpServerId: 'one', changeIds: [...shown, foreign] })).body.acknowledged, shown.length)
+    assert.deepEqual((await list('security', 'one')).body.changes.map((ch) => ch.toolName), ['late'])
+    assert.equal((await list('security', 'two')).body.changes.length, 2)
+    assert.equal((await prisma.mcpToolCatalogChange.findUniqueOrThrow({ where: { id: foreign } })).acknowledgedAt, null)
   })
 })

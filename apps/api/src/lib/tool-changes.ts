@@ -38,6 +38,8 @@ export interface ToolChange {
   /** Who may call it now, with the strictest unreviewed labels, and once reviewed, with today's. */
   reachNow: Reach
   reachAfter: Reach
+  /** A Team or AI tool rule names this tool and allows it, so denying it for everyone does not reach them. */
+  hasException: boolean
   beforeId: string | null
   afterId: string | null
   detectedAt: Date
@@ -116,6 +118,9 @@ export function foldToolChanges(input: {
       needsDecision: reasons.length > 0 && (reachNow !== 'nobody' || reachAfter !== 'nobody'),
       reachNow,
       reachAfter,
+      hasException: rules.some(
+        (r) => r.mcpServerId === mcpServerId && r.selectorKind === 'name' && r.toolName === toolName && r.subjectKind !== 'all_members' && r.effect === 'allow',
+      ),
       beforeId: before?.id ?? null,
       afterId: current?.id ?? null,
       detectedAt: log.at(-1)!.detectedAt,
@@ -176,7 +181,7 @@ export async function loadToolChanges(organizationId: string, mcpServerId?: stri
         changes: changes.filter((c) => c.mcpServerId === server),
         versions,
         live: new Map(entries.filter((e) => e.mcpServerId === server && !e.retiredAt).map((e) => [e.toolName, e])),
-        rules,
+        rules: rules.filter((r) => r.mcpServerId === server),
         firstSeenAt: firstSeen.find((f) => f.mcpServerId === server)?.at ?? null,
       }),
     ]),

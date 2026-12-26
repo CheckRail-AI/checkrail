@@ -38,6 +38,7 @@ export interface DeviceOnlyServer {
   policy: string
   calls7d: number
   devices: number
+  toolChanges: number
 }
 
 /** A Marketplace catalog entry as `/v1/marketplace` returns it. */

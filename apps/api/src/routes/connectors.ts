@@ -189,6 +189,7 @@ connectors.get('/v1/connectors', async (c) => {
     deviceOnly: (await deviceOnlyServers(organizationId, new Set(rows.map((r) => r.slug)))).map((d) => ({
       ...d,
       ...stats(d.slug),
+      toolChanges: decisionCount(toolChanges?.get(d.slug) ?? []),
       devices: devices.filter((r) => r.mcpServerId === d.slug).length,
       availability: 'device_only' as const,
     })),

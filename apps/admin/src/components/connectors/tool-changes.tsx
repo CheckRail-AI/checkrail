@@ -12,7 +12,7 @@ interface Version {
   readOnlyHint: boolean | null
   destructiveHint: boolean | null
   /** Sent only when before and after differ. */
-  inputSchema?: { properties?: Record<string, unknown>; required?: string[] }
+  inputSchema?: { properties?: unknown; required?: unknown }
 }
 
 /** One tool's net change since it was last reviewed, as `/v1/mcp-servers/:id/tool-changes` returns it. */
@@ -24,6 +24,7 @@ export interface ToolChange {
   needsDecision: boolean
   reachNow: Reach
   reachAfter: Reach
+  hasException: boolean
   detectedAt: string
   changeIds: string[]
   before: Version | null
@@ -73,13 +74,17 @@ export function useToolChanges(slug: string | undefined, enabled: boolean) {
   return { changes, decisions, error, reload }
 }
 
-/** What an input schema gained, lost or changed, by parameter. */
+/** What an input schema gained, lost or changed, by parameter. The server wrote the schema, so no shape is assumed. */
 function parameterChanges(before: Version, after: Version): string[] {
-  const [a, b] = [before.inputSchema?.properties ?? {}, after.inputSchema?.properties ?? {}]
-  const required = (v: Version, name: string) => Boolean(v.inputSchema?.required?.includes(name))
+  const properties = (v: Version): Record<string, unknown> => {
+    const p = v.inputSchema?.properties
+    return p && typeof p === 'object' ? (p as Record<string, unknown>) : {}
+  }
+  const [a, b] = [properties(before), properties(after)]
+  const required = (v: Version, name: string) => Array.isArray(v.inputSchema?.required) && v.inputSchema.required.includes(name)
   return [...new Set([...Object.keys(a), ...Object.keys(b)])].sort().flatMap((name) => {
-    if (!(name in a)) return [`${name} added${required(after, name) ? ' (required)' : ''}`]
-    if (!(name in b)) return [`${name} removed`]
+    if (!Object.hasOwn(a, name)) return [`${name} added${required(after, name) ? ' (required)' : ''}`]
+    if (!Object.hasOwn(b, name)) return [`${name} removed`]
     if (required(before, name) !== required(after, name)) return [`${name} is ${required(after, name) ? 'now required' : 'no longer required'}`]
     return JSON.stringify(a[name]) === JSON.stringify(b[name]) ? [] : [`${name} changed`]
   })
@@ -162,11 +167,22 @@ export function ToolChanges({
         method: 'POST',
         body: JSON.stringify({ mcpServerId: slug, changeIds: items.flatMap((c) => c.changeIds) }),
       })
-      setDone(`${items.length === 1 ? items[0]!.toolName : plural(items.length, 'tool')} ${effect === 'deny' ? 'denied for everyone' : 'marked reviewed'}.`)
+      const what = items.length === 1 ? items[0]!.toolName : plural(items.length, 'tool')
+      setDone(
+        effect === 'keep'
+          ? `${what} marked reviewed.`
+          : items.some((c) => c.hasException)
+            ? `${what} denied, except for the Teams or AI tools with their own rule. Change those in Policies.`
+            : `${what} denied for everyone.`,
+      )
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Request failed')
-    } finally {
+    }
+    try {
       await onReviewed()
+    } catch {
+      setError('This page did not refresh. Reload it to see the latest changes.')
+    } finally {
       setBusy(false)
     }
   }
