@@ -25,6 +25,8 @@ export interface Connector {
   /** List views only: the rules in one phrase and the week's calls. */
   policy?: string
   calls7d?: number
+  /** List views only: tool changes waiting for a decision (0 without the security role). */
+  toolChanges?: number
 }
 
 export interface DeviceOnlyServer {
@@ -36,6 +38,7 @@ export interface DeviceOnlyServer {
   policy: string
   calls7d: number
   devices: number
+  toolChanges: number
 }
 
 /** A Marketplace catalog entry as `/v1/marketplace` returns it. */

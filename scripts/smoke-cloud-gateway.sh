@@ -177,6 +177,13 @@ if [ -n "$MOCK_DESCRIPTION_FILE" ]; then
   echo "$CHANGES" | jq -e 'length == 1 and .[0].changeType == "description_changed" and .[0].before.description == "echo"' >/dev/null \
     || fail "expected one description_changed for mock/echo, got: $CHANGES"
   ok "description_changed with before/after"
+  REVIEW=$(curl -sf -b "$JAR_ADMIN" "$API/v1/mcp-servers/mock/tool-changes")
+  echo "$REVIEW" | jq -e '.changes | length == 1 and .[0].kind == "edited" and .[0].needsDecision and .[0].reasons == ["description"]' >/dev/null \
+    || fail "expected one tool change needing a decision, got: $REVIEW"
+  echo "$REVIEW" | jq '{mcpServerId, changeIds: [.changes[].changeIds[]]}' | curl -sf -b "$JAR_ADMIN" -X POST "$API/v1/tool-catalog-changes/acknowledge" \
+    -H "Origin: $ADMIN_ORIGIN" -H 'content-type: application/json' -d @- | jq -e '.acknowledged == 1' >/dev/null || fail "acknowledge"
+  [ "$(curl -sf -b "$JAR_ADMIN" "$API/v1/mcp-servers/mock/tool-changes" | jq '.changes | length')" = 0 ] || fail "reviewed change still listed"
+  ok "change reviewed"
 else
   ok "external MOCK_URL: description edit skipped"
 fi

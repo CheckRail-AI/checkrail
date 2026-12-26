@@ -93,7 +93,7 @@ export async function loadToolPolicy(
   }
 }
 
-function mergePinned(a: PinnedToolAnnotations, b: PinnedToolAnnotations): PinnedToolAnnotations {
+export function mergePinned(a: PinnedToolAnnotations, b: PinnedToolAnnotations): PinnedToolAnnotations {
   const destructiveHint =
     a.destructiveHint === true || b.destructiveHint === true
       ? true

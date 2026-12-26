@@ -4,6 +4,7 @@ import { createCatalogRecorder } from '@checkrail-ai/mcp-governance/catalog-stor
 import { prisma } from '../db.js'
 import { env } from '../env.js'
 import { audit } from '../lib/audit.js'
+import { loadToolChanges } from '../lib/tool-changes.js'
 import { requireDevice } from '../middleware/device.js'
 import { rateLimit } from '../middleware/rate-limit.js'
 import { requireAnyProductRole, requireMember, requireProductRole } from '../middleware/session.js'
@@ -80,7 +81,7 @@ toolCatalog.get('/v1/mcp-servers/:id/tool-catalog', async (c) => {
   })
 })
 
-for (const path of ['/v1/tool-catalog-changes', '/v1/tool-catalog-changes/*']) {
+for (const path of ['/v1/tool-catalog-changes', '/v1/tool-catalog-changes/*', '/v1/mcp-servers/:id/tool-changes']) {
   toolCatalog.use(path, requireMember(), requireProductRole('security'))
 }
 
@@ -112,6 +113,64 @@ toolCatalog.get('/v1/tool-catalog-changes', async (c) => {
       after: ch.afterEntryId ? (byId.get(ch.afterEntryId) ?? null) : null,
     })),
   })
+})
+
+/** The Changes tab: one row per tool with its net change, and the text and schema to compare. */
+toolCatalog.get('/v1/mcp-servers/:id/tool-changes', async (c) => {
+  const { organizationId } = c.get('member')
+  const mcpServerId = c.req.param('id')
+  const changes = (await loadToolChanges(organizationId, mcpServerId)).get(mcpServerId) ?? []
+  const entries = await prisma.mcpToolCatalogEntry.findMany({
+    where: { organizationId, id: { in: changes.flatMap((ch) => [ch.beforeId, ch.afterId]).filter((id): id is string => !!id) } },
+    select: { id: true, description: true, inputSchema: true, schemaHash: true, readOnlyHint: true, destructiveHint: true },
+  })
+  const byId = new Map(entries.map((e) => [e.id, e]))
+  return c.json({
+    mcpServerId,
+    changes: changes.map(({ beforeId, afterId, ...change }) => {
+      const before = beforeId ? byId.get(beforeId) : undefined
+      const after = afterId ? byId.get(afterId) : undefined
+      // Schemas run to 64 KB each: sent only where there is a difference to show.
+      const compare = Boolean(before && after && before.schemaHash !== after.schemaHash)
+      const version = (e: typeof before) =>
+        e
+          ? { description: e.description, readOnlyHint: e.readOnlyHint, destructiveHint: e.destructiveHint, ...(compare ? { inputSchema: e.inputSchema } : {}) }
+          : null
+      return { ...change, before: version(before), after: version(after) }
+    }),
+  })
+})
+
+const acknowledgeBody = z
+  .object({ mcpServerId: z.string().min(1).max(255), changeIds: z.array(z.string().min(1).max(64)).min(1).max(20_000) })
+  .strict()
+
+/** Mark the changes a reviewer was shown as reviewed. By id, so one that lands meanwhile stays open. */
+toolCatalog.post('/v1/tool-catalog-changes/acknowledge', async (c) => {
+  if (c.req.header('origin') !== env.adminOrigin) {
+    return c.json({ error: 'forbidden', detail: 'trusted Origin header required' }, 403)
+  }
+  const member = c.get('member')
+  const parsed = acknowledgeBody.safeParse(await c.req.json().catch(() => null))
+  if (!parsed.success) return c.json({ error: 'invalid_request', issues: parsed.error.issues }, 400)
+  const { mcpServerId, changeIds } = parsed.data
+  const reviewed = await prisma.mcpToolCatalogChange.updateManyAndReturn({
+    where: { id: { in: changeIds }, organizationId: member.organizationId, mcpServerId, acknowledgedAt: null },
+    data: { acknowledgedAt: new Date(), acknowledgedByMemberId: member.memberId },
+    select: { toolName: true },
+  })
+  if (reviewed.length > 0) {
+    await audit({
+      organizationId: member.organizationId,
+      actorMemberId: member.memberId,
+      actorUserId: member.userId,
+      action: 'tool_catalog_change.acknowledge',
+      targetType: 'mcp_server',
+      targetId: mcpServerId,
+      metadata: { changes: reviewed.length, tools: [...new Set(reviewed.map((r) => r.toolName))].sort() },
+    })
+  }
+  return c.json({ acknowledged: reviewed.length })
 })
 
 toolCatalog.post('/v1/tool-catalog-changes/:id/acknowledge', async (c) => {
