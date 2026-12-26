@@ -41,16 +41,48 @@ export async function autoJoinOrganization(email: string, proof: AutoJoinProof):
   return match?.organizationId ?? null
 }
 
-/** Google's `hd` claim from the ID token Better Auth stored on the account at this sign-in. */
-async function googleHostedDomain(userId: string): Promise<unknown> {
-  const account = await prismaBase.account.findFirst({ where: { userId, providerId: 'google' }, select: { idToken: true } })
-  const payload = account?.idToken?.split('.')[1]
+/** Google's `hd` claim from the ID token Better Auth stored on the account at sign-in. */
+function hostedDomain(idToken: string | null | undefined): unknown {
+  const payload = idToken?.split('.')[1]
   if (!payload) return undefined
   try {
     return (JSON.parse(Buffer.from(payload, 'base64url').toString()) as { hd?: unknown }).hd
   } catch {
     return undefined
   }
+}
+
+async function googleHostedDomain(userId: string): Promise<unknown> {
+  const account = await prismaBase.account.findFirst({ where: { userId, providerId: 'google' }, select: { idToken: true } })
+  return hostedDomain(account?.idToken)
+}
+
+/**
+ * The verified company domain whose Google Workspace already signs a Member in, or null. Same
+ * proof as auto-join: a personal Google account on a work address does not count.
+ */
+export async function googleWorkspaceDomain(organizationId: string, verifiedDomains: string[]): Promise<string | null> {
+  if (verifiedDomains.length === 0) return null
+  // ponytail: looks at 100 Google accounts, newest sign-in first; one match is enough. Store `hd` if that ever misses.
+  const accounts = await prismaBase.account.findMany({
+    where: {
+      providerId: 'google',
+      idToken: { not: null },
+      user: {
+        members: { some: { organizationId, active: true } },
+        OR: verifiedDomains.flatMap((d) => [`@${d}`, `.${d}`]).map((end) => ({ email: { endsWith: end, mode: 'insensitive' as const } })),
+      },
+    },
+    select: { idToken: true, user: { select: { email: true } } },
+    orderBy: { updatedAt: 'desc' },
+    take: 100,
+  })
+  for (const a of accounts) {
+    const proof: AutoJoinProof = { via: 'google', hd: hostedDomain(a.idToken) }
+    const domain = verifiedDomains.find((d) => autoJoinProofCovers(a.user.email, d, proof))
+    if (domain) return domain
+  }
+  return null
 }
 
 /**

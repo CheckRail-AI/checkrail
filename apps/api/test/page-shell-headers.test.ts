@@ -107,7 +107,7 @@ describe('sign-in-form safeJsonForScript', () => {
 
   it('signInForm prevents </script> breakout from returnTo and errorReturn', () => {
     const attack = '/oauth/mcp/authorize?state=</script><script>alert(1)</script>&x=\u2028\u2029'
-    const html = signInForm(attack, attack, '<b>bad</b>')
+    const html = signInForm({ heading: 'Sign in', intro: 'Hi', returnTo: attack, errorReturn: attack, error: '<b>bad</b>' })
 
     const scriptStart = html.indexOf('<script>')
     const scriptEnd = html.lastIndexOf('</script>')
@@ -117,5 +117,7 @@ describe('sign-in-form safeJsonForScript', () => {
     assert.ok(!scriptBody.includes('</script>'), 'script body must never contain a raw closing script tag')
     assert.ok(scriptBody.includes('\\u003c/script\\u003e'))
     assert.ok(html.includes('&lt;b&gt;bad&lt;/b&gt;'))
+    // The script is built from a template string: a bad escape would only show in the browser.
+    assert.doesNotThrow(() => new Function(scriptBody))
   })
 })

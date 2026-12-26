@@ -9,6 +9,7 @@ const { prismaBase: db } = await import('../src/db.js')
 const { env } = await import('../src/env.js')
 const { auth } = await import('../src/auth.js')
 const { me } = await import('../src/routes/me.js')
+const { home } = await import('../src/routes/home.js')
 const { signup } = await import('../src/routes/signup.js')
 const lib = await import('../src/lib/org-domain.js')
 const { signInLink } = await import('../src/lib/onboarding.js')
@@ -223,6 +224,80 @@ describe('self-serve sign-up (HTTP + Postgres)', () => {
     assert.equal((await db.organizationSettings.findUniqueOrThrow({ where: { organizationId: orgIds[1]! } })).domain, null)
     assert.equal(await db.organizationDomain.count({ where: { organizationId: orgIds[1]! } }), 0)
     assert.equal((await db.organizationSettings.findUniqueOrThrow({ where: { organizationId: orgIds[0]! } })).verifiedDomain, domain)
+  })
+
+  it('counts Google Workspace on a verified domain as company sign-in, and lets an admin skip steps and hide Home sections', async () => {
+    const dom = `gws-${run}.example`
+    const u = await newUser(`gws-${run}@${dom}`)
+    const org = (await create(u.cookie, { name: 'Gws', slug: `gws-${run}` })).organizationId!
+    const steps = async () => {
+      const res = await me.request('/v1/me/onboarding', { headers: { cookie: u.cookie } })
+      return ((await res.json()) as { steps: Record<string, { done: boolean; skipped?: boolean; note: string | null }> }).steps
+    }
+    const put = (path: string, body: unknown, cookie = u.cookie) =>
+      me.request(path, { method: 'PUT', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    const idToken = (claims: object) => `h.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.s`
+    const account = await db.account.create({
+      data: { id: `gws-${run}`, accountId: `g-${run}`, providerId: 'google', userId: u.id, idToken: idToken({ hd: dom }) },
+    })
+
+    assert.equal((await steps()).sso!.done, false, 'the domain is not verified yet')
+    await db.organizationDomain.updateMany({ where: { organizationId: org }, data: { verifiedDomain: dom, verifiedAt: new Date() } })
+    assert.deepEqual((await steps()).sso, { done: true, skipped: false, note: `Signed in with Google Workspace at ${dom}` })
+    const homeData = async () =>
+      (await (await home.request('/v1/home', { headers: { cookie: u.cookie } })).json()) as {
+        members: { sso: string | null }
+        week: { calls: number; denied: number; people: number }
+      }
+    assert.equal((await homeData()).members.sso, 'Google Workspace')
+    await db.account.update({ where: { id: account.id }, data: { idToken: idToken({}) } })
+    assert.equal((await steps()).sso!.done, false, 'a personal Google account on a work address does not count')
+
+    // Skips are the org's, and only for the optional steps.
+    assert.equal((await put('/v1/me/onboarding/steps/connector', { skipped: true })).status, 400)
+    assert.equal((await put('/v1/me/onboarding/steps/team', { skipped: true })).status, 200)
+    assert.equal((await put('/v1/me/onboarding/steps/sso', { skipped: true })).status, 200)
+    assert.equal((await put('/v1/me/onboarding/steps/team', { skipped: false })).status, 200)
+    const after = await steps()
+    assert.deepEqual([after.sso!.skipped, after.team!.skipped], [true, false])
+
+    // Hidden Home sections are the Member's own; a plain Member cannot skip the org's steps.
+    const mate = await newUser(`mate-${run}@${dom}`)
+    await db.member.create({ data: { id: `mate-${run}`, organizationId: org, userId: mate.id, role: 'member', createdAt: new Date() } })
+    assert.equal((await put('/v1/me/onboarding/steps/team', { skipped: true }, mate.cookie)).status, 403)
+    assert.equal((await put('/v1/me/home', { hidden: ['nope'] })).status, 400)
+    assert.equal((await put('/v1/me/home', { hidden: ['guide'] })).status, 200)
+    const hidden = async (cookie: string) =>
+      ((await (await me.request('/v1/me', { headers: { cookie } })).json()) as { homeHidden: string[] }).homeHidden
+    assert.deepEqual(await hidden(u.cookie), ['guide'])
+    assert.deepEqual(await hidden(mate.cookie), [])
+
+    // Home's week: every call counted, people once each, nothing older than 7 days.
+    const [owner] = await db.member.findMany({ where: { organizationId: org, userId: u.id } })
+    const event = (memberId: string, status: string, daysAgo: number) => ({
+      organizationId: org, memberId, mcpServerId: 'github', toolName: 't', durationMs: 1, status, startedAt: new Date(Date.now() - daysAgo * 86_400_000),
+    })
+    await db.invocationEvent.createMany({
+      data: [event(owner!.id, 'ok', 1), event(owner!.id, 'denied', 6), event(`mate-${run}`, 'ok', 2), event(`mate-${run}`, 'denied', 8)],
+    })
+    assert.deepEqual((await homeData()).week, { calls: 3, denied: 1, people: 2 })
+    await db.invocationEvent.deleteMany({ where: { organizationId: org } })
+
+    // A team of two is done when both have connected, not at three.
+    const client = await db.mcpOAuthClient.create({ data: { clientId: `gws-${run}`, clientName: 'Test', redirectUris: [] } })
+    try {
+      const grant = (memberId: string) =>
+        db.mcpClientGrant.create({
+          data: { organizationId: org, memberId, oauthClientId: client.clientId, kind: 'gateway', resource: 'r', expiresAt: new Date(Date.now() + 60_000) },
+        })
+      await grant(owner!.id)
+      assert.equal((await steps()).team!.done, false)
+      await grant(`mate-${run}`)
+      assert.equal((await steps()).team!.done, true)
+    } finally {
+      await db.mcpClientGrant.deleteMany({ where: { organizationId: org } })
+      await db.mcpOAuthClient.delete({ where: { clientId: client.clientId } })
+    }
   })
 
   it('adds multiple domains, verifies them individually or all at once, and handles removal', async () => {

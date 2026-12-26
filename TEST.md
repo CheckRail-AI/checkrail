@@ -189,6 +189,13 @@ npm -w @checkrail-ai/connector-host test
 cd apps/desktop/src-tauri && cargo test
 ```
 
+### Get started and Home, by hand
+
+As `admin@acme.local`: on **Get started**, skip **Tell your team** (the total drops by one) and bring it back. On **Home**, use
+**Hide guide** and the × on the welcome, reload (both stay hidden), then bring them back from **Customize**. Skips are the
+org's; hiding is per Member, so another admin still sees the guide. The SSO step also ticks for a Google sign-in managed by the
+Google Workspace of a verified company domain; that needs a real Google client, so `apps/api/test/signup.test.ts` covers it with a stored ID token.
+
 ### Smoke scripts (integration, no GUI)
 
 Against a **running API** on `API` (default `http://localhost:3001`):

@@ -143,6 +143,7 @@ model Member {
   mcpAuthorizationCodes McpAuthorizationCode[]
   aiUsageEvents         AiUsageEvent[]
   apiKeys               MemberApiKey[]
+  homePreference        MemberHomePreference?
 
   @@index([organizationId])
   @@index([userId])
@@ -351,10 +352,23 @@ model OrganizationSettings {
   verifiedDomain              String?      @unique
   /// Anyone who signs in at a verified domain joins as a Member (ADR-0029); Google accounts only when the Workspace manages them.
   autoJoin                    Boolean      @default(false)
+  /// Optional Get started steps an admin skipped for the org (`sso`, `team`).
+  onboardingSkipped           String[]     @default([])
   createdAt                   DateTime     @default(now())
   updatedAt                   DateTime     @updatedAt
 
   @@map("organizationSettings")
+}
+
+/// What one Member hid on Home (`guide`, `welcome`). Its own table, not a column on `member`: the
+/// gateway reads whole Member rows and may deploy before the api has migrated (docs/migrations.md).
+model MemberHomePreference {
+  memberId  String   @id
+  member    Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  hidden    String[] @default([])
+  updatedAt DateTime @updatedAt
+
+  @@map("memberHomePreference")
 }
 
 /// Company domains claimed or verified by an organization.

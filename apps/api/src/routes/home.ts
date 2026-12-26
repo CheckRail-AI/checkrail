@@ -7,6 +7,8 @@ import { getActivity, getMemberActivityPage, loadOrgRetentionDays, parseAnalytic
 import { prisma } from '../db.js'
 import { env } from '../env.js'
 import { decisionCount, loadToolChanges } from '../lib/tool-changes.js'
+import { googleWorkspaceDomain } from '../lib/auto-join.js'
+import { listOrgDomains } from '../lib/org-domain.js'
 import { CONTROL_PLANE_SCOPES, CHECKRAIL_MCP_SERVER_ID, CHECKRAIL_READ_SCOPE } from '../lib/mcp-oauth.js'
 import { checkrailAccessSummary, visibleTools } from '../mcp/server.js'
 import { requireMember, requireProductRole } from '../middleware/session.js'
@@ -28,6 +30,7 @@ home.get('/v1/home', async (c) => {
   // The design's "Last 24 hours": a rolling window, not since midnight.
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000)
   const window = { organizationId, startedAt: { gte: since } }
+  const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
   const [
     byStatus,
     byClient,
@@ -46,6 +49,8 @@ home.get('/v1/home', async (c) => {
     activeMembers,
     ssoProvider,
     disabled,
+    week,
+    workspace,
   ] = await Promise.all([
     prisma.invocationEvent.groupBy({ by: ['status'], where: window, _count: { _all: true } }),
     prisma.invocationEvent.groupBy({ by: ['oauthClientId', 'clientTarget'], where: { ...window, deviceId: null }, _count: { _all: true } }),
@@ -76,6 +81,10 @@ home.get('/v1/home', async (c) => {
     prisma.member.count({ where: { organizationId, active: true } }),
     prisma.ssoProvider.findFirst({ where: { organizationId }, select: { issuer: true } }),
     prisma.mcpServer.findMany({ where: { organizationId, status: 'disabled' }, select: { slug: true } }).then((rows) => new Set(rows.map((r) => r.slug))),
+    prisma.invocationEvent.groupBy({ by: ['memberId', 'status'], where: { organizationId, startedAt: { gte: weekAgo } }, _count: { _all: true } }),
+    listOrgDomains(prisma, organizationId).then(({ domains }) =>
+      googleWorkspaceDomain(organizationId, domains.filter((d) => d.verified).map((d) => d.domain)),
+    ),
   ])
   const statusCount = (s: string) => byStatus.find((r) => r.status === s)?._count._all ?? 0
   const clientIds = [...new Set([...byClient.flatMap((r) => (r.oauthClientId ? [r.oauthClientId] : [])), ...grants.map((g) => g.oauthClientId)])]
@@ -140,7 +149,16 @@ home.get('/v1/home', async (c) => {
       notLinked: statusCount('not_linked'),
       notApproved,
     },
-    members: { active: activeMembers, sso: issuer ? (URL.canParse(issuer) ? new URL(issuer).hostname : issuer) : null },
+    // The last 7 days, for the welcome on Home.
+    week: {
+      calls: week.reduce((n, r) => n + r._count._all, 0),
+      denied: week.filter((r) => r.status === 'denied').reduce((n, r) => n + r._count._all, 0),
+      people: new Set(week.map((r) => r.memberId)).size,
+    },
+    members: {
+      active: activeMembers,
+      sso: issuer ? (URL.canParse(issuer) ? new URL(issuer).hostname : issuer) : workspace ? 'Google Workspace' : null,
+    },
     aiTools: [...aiTools.values()].sort((a, b) => b.calls - a.calls || b.members - a.members),
     allowedAiTools: allowlist.find((a) => a.status === 'allowed')?._count._all ?? 0,
     requested: [...requested.values()],

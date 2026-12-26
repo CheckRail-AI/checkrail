@@ -39,7 +39,11 @@ form.inline{display:inline;margin:0}
 label{font-size:13px;font-weight:500}
 input,textarea{width:100%;height:44px;padding:0 12px;border-radius:8px;border:1px solid var(--border-strong);background:var(--bg);color:var(--text);font:inherit}
 textarea{height:auto;padding:10px 12px;resize:vertical;min-height:84px}
-.err{color:var(--red);font-size:13px}
+.err{color:var(--red);font-size:13px}.err:empty,[role=status]:empty{display:none}
+[hidden]{display:none!important}.center{text-align:center}.stack.center{align-items:center}h1[tabindex]{outline:none}
+.to{color:var(--text);font-size:16px;line-height:24px;overflow-wrap:anywhere}
+.icon{display:inline-flex;align-items:center;justify-content:center;width:56px;height:56px;border-radius:999px;background:var(--teal-soft);border:1px solid var(--teal-line);color:var(--teal-ink)}
+.btn:disabled{opacity:.55;cursor:default;filter:none}
 code{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:13px;word-break:break-all}
 ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px}
 footer{font-size:12px;color:var(--muted)}
