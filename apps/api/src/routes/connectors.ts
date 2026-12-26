@@ -23,6 +23,7 @@ import {
 } from '../lib/connector-review.js'
 import { CONNECTOR_TEST_PATH, connectorTestToken } from '../lib/internal-token.js'
 import { brokerEnabled, linkPageUrl, orgKey, revokeUnassignedLinkedAccounts, sealForOrg } from '../lib/linked-accounts.js'
+import { decisionCount, loadToolChanges } from '../lib/tool-changes.js'
 import { rateLimit, rateLimitByKey } from '../middleware/rate-limit.js'
 import { hasRole, requireAnyProductRole, requireMember } from '../middleware/session.js'
 import type { McpServer, McpServerAccess, UpstreamOAuthApp } from '../generated/client.js'
@@ -150,9 +151,9 @@ async function deviceOnlyServers(organizationId: string, connectorSlugs: Set<str
 }
 
 connectors.get('/v1/connectors', async (c) => {
-  const { organizationId } = c.get('member')
+  const { organizationId, productRoles } = c.get('member')
   const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
-  const [rows, apps, rules, linked, calls, devices, members] = await Promise.all([
+  const [rows, apps, rules, linked, calls, devices, members, toolChanges] = await Promise.all([
     prisma.mcpServer.findMany({ where: { organizationId }, include: { access: true }, orderBy: { name: 'asc' } }),
     prisma.upstreamOAuthApp.findMany({
       where: { organizationId },
@@ -164,6 +165,8 @@ connectors.get('/v1/connectors', async (c) => {
     // Laptop-only servers: how many Devices called each this week.
     prisma.invocationEvent.groupBy({ by: ['mcpServerId', 'deviceId'], where: { organizationId, startedAt: { gte: weekAgo }, deviceId: { not: null } } }),
     prisma.member.count({ where: { organizationId, active: true } }),
+    // Reviewing tool changes is the security role's job, as on the routes behind it.
+    hasRole(productRoles, 'security') ? loadToolChanges(organizationId) : null,
   ])
   const appBy = new Map(apps.map((a) => [a.mcpServerId, a]))
   const callsBy = (slug: string) => calls.find((r) => r.mcpServerId === slug)?._count._all ?? 0
@@ -180,6 +183,7 @@ connectors.get('/v1/connectors', async (c) => {
         ...view(row, app),
         ...stats(row.slug),
         linkedAccounts: app ? (linked.find((l) => l.appId === app.id)?._count._all ?? 0) : 0,
+        toolChanges: row.status === 'disabled' ? 0 : decisionCount(toolChanges?.get(row.slug) ?? []),
       }
     }),
     deviceOnly: (await deviceOnlyServers(organizationId, new Set(rows.map((r) => r.slug)))).map((d) => ({

@@ -7,6 +7,7 @@ process.env.DEVICE_JWT_SECRET ??= 'test-device-secret'
 
 const { prisma } = await import('../src/db.js')
 const { recordToolCatalog } = await import('@checkrail-ai/mcp-governance/catalog-store')
+const { decisionCount, loadToolChanges } = await import('../src/lib/tool-changes.js')
 
 const organizationId = `org-catalog-${Date.now()}`
 const mcpServerId = 'github'
@@ -86,5 +87,82 @@ describe('first sighting through the Org endpoint', () => {
 
     const laptop = await recordToolCatalog(prisma, { organizationId, mcpServerId: 'laptop-server', proxyMode: 'local_proxy', tools: [tool('a')] })
     assert.deepEqual(laptop, { changes: 0 })
+  })
+})
+
+describe('tool changes to review', () => {
+  const see = (mcpServerId: string, tools: object[], firstSeenIsChange = false) =>
+    recordToolCatalog(prisma, { organizationId, mcpServerId, proxyMode: 'cloud_gateway', tools: tools as ReturnType<typeof tool>[], firstSeenIsChange })
+  const readOnly = (name: string, description?: string) => ({ ...tool(name, description), annotations: { readOnlyHint: true, destructiveHint: false } })
+  const destructive = (name: string, description?: string) => ({ ...tool(name, description), annotations: { readOnlyHint: false, destructiveHint: true } })
+  const load = async (server: string) =>
+    new Map(((await loadToolChanges(organizationId, server)).get(server) ?? []).map((ch) => [ch.toolName, ch]))
+  const deny = (mcpServerId: string, toolName: string) =>
+    prisma.toolPolicyRule.create({
+      data: { organizationId, mcpServerId, selectorKind: 'name', toolName, subjectKind: 'all_members', subjectId: '', effect: 'deny' },
+    })
+  after(() => prisma.toolPolicyRule.deleteMany({ where: { organizationId } }))
+
+  it('a first listing is one decision, however many tools it has; later tools are their own', async () => {
+    await see('first', [readOnly('list'), destructive('drop'), tool('mystery')], true)
+    let changes = await load('first')
+    assert.ok([...changes.values()].every((ch) => ch.firstSeen && ch.kind === 'added'))
+    assert.deepEqual([changes.get('list')!.reasons, changes.get('drop')!.reasons, changes.get('mystery')!.reasons], [[], ['destructive'], ['unlabelled']])
+    assert.equal(decisionCount([...changes.values()]), 1)
+
+    await see('first', [readOnly('list'), destructive('drop'), tool('mystery'), destructive('wipe')])
+    changes = await load('first')
+    assert.equal(changes.get('wipe')!.firstSeen, false)
+    assert.equal(decisionCount([...changes.values()]), 2)
+  })
+
+  it('a silent baseline is never taken for a first listing', async () => {
+    await see('baselined', [readOnly('list')])
+    await see('baselined', [readOnly('list'), destructive('drop')])
+    assert.equal((await load('baselined')).get('drop')!.firstSeen, false)
+  })
+
+  it('only risky changes someone can call need a decision', async () => {
+    await see('tiers', [readOnly('gone'), readOnly('schema'), readOnly('text'), readOnly('label')])
+    await see('tiers', [
+      { ...readOnly('schema', 'schema tool'), inputSchema: { type: 'object', properties: { q: {} } } },
+      readOnly('text', 'Now also reads your files'),
+      destructive('label'),
+      readOnly('new_read'),
+      destructive('new_drop'),
+      destructive('denied_drop'),
+    ])
+    await deny('tiers', 'denied_drop')
+    const changes = await load('tiers')
+    const open = [...changes.values()].filter((ch) => ch.needsDecision).map((ch) => ch.toolName).sort()
+    assert.deepEqual(open, ['label', 'new_drop', 'text'])
+    assert.equal(changes.get('gone')!.kind, 'removed')
+    assert.equal(changes.get('schema')!.kind, 'edited')
+    assert.equal(changes.get('denied_drop')!.reachNow, 'nobody')
+  })
+
+  it('a tool that comes and goes is one row and no decision; an edit put back still is one', async () => {
+    await see('flap', [readOnly('a'), readOnly('b')])
+    for (let i = 0; i < 3; i++) {
+      await see('flap', [readOnly('a')])
+      await see('flap', [readOnly('a'), readOnly('b')])
+    }
+    await see('flap', [destructive('a'), readOnly('b')])
+    await see('flap', [readOnly('a'), readOnly('b')])
+    const changes = await load('flap')
+    assert.equal(changes.get('b')!.kind, 'returned')
+    assert.equal(changes.get('b')!.changeIds.length, 6)
+    assert.equal(changes.get('b')!.needsDecision, false)
+    assert.deepEqual([changes.get('a')!.kind, changes.get('a')!.reasons, changes.get('a')!.needsDecision], ['edited', ['label'], true])
+  })
+
+  it('says when reviewing would unblock a tool, because its strictest label holds until then (ADR-0021)', async () => {
+    await prisma.toolPolicyRule.create({
+      data: { organizationId, mcpServerId: 'held', selectorKind: 'destructive', toolName: '', subjectKind: 'all_members', subjectId: '', effect: 'deny' },
+    })
+    await see('held', [destructive('purge')])
+    await see('held', [readOnly('purge')])
+    const purge = (await load('held')).get('purge')!
+    assert.deepEqual([purge.reachNow, purge.reachAfter, purge.needsDecision], ['nobody', 'everyone', true])
   })
 })

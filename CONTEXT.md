@@ -82,6 +82,9 @@ _Avoid_: Generated (too generic), Synthetic
 
 **Tool catalog**:
 The set of tool names, descriptions, and input schemas an MCP server advertises, as observed at the proxy. Captured per **Organization** and MCP server id so that a change under a published, already-reviewed reference raises an alert ([ADR-0015](./docs/adr/0015-tool-catalog-capture.md)). Server-supplied capability metadata only — never prompts, arguments, or responses.
+
+**Tool change**:
+The net difference in one tool of a **Tool catalog** since it was last reviewed: added, edited, removed, or returned unchanged. Risky ones on a tool someone may call *need a decision* on the connector's **Changes** tab: keep it, or deny it for everyone. The rest are listed for information.
 _Avoid_: Tool list (ambiguous with a single `tools/list` response), Tool inventory (collides with device **Drift**/inventory)
 
 **Bundle**:

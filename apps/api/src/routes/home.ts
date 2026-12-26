@@ -6,6 +6,7 @@ import { API_KEY_CLIENT_ID, API_KEY_CLIENT_NAME } from '@checkrail-ai/mcp-govern
 import { getActivity, getMemberActivityPage, loadOrgRetentionDays, parseAnalyticsWindow } from '../analytics/index.js'
 import { prisma } from '../db.js'
 import { env } from '../env.js'
+import { decisionCount, loadToolChanges } from '../lib/tool-changes.js'
 import { CONTROL_PLANE_SCOPES, CHECKRAIL_MCP_SERVER_ID, CHECKRAIL_READ_SCOPE } from '../lib/mcp-oauth.js'
 import { checkrailAccessSummary, visibleTools } from '../mcp/server.js'
 import { requireMember, requireProductRole } from '../middleware/session.js'
@@ -36,7 +37,7 @@ home.get('/v1/home', async (c) => {
     notApproved,
     openRequests,
     reviews,
-    catalogChanges,
+    toolChanges,
     grants,
     allowlist,
     rules,
@@ -44,6 +45,7 @@ home.get('/v1/home', async (c) => {
     unannotated,
     activeMembers,
     ssoProvider,
+    disabled,
   ] = await Promise.all([
     prisma.invocationEvent.groupBy({ by: ['status'], where: window, _count: { _all: true } }),
     prisma.invocationEvent.groupBy({ by: ['oauthClientId', 'clientTarget'], where: { ...window, deviceId: null }, _count: { _all: true } }),
@@ -62,17 +64,18 @@ home.get('/v1/home', async (c) => {
       take: 5,
       select: { id: true, artifactType: true, mcpServerId: true, submittedByMemberId: true, bundleVersionId: true, skillPackVersionId: true },
     }),
-    prisma.mcpToolCatalogChange.count({ where: { organizationId, acknowledgedAt: null } }),
+    loadToolChanges(organizationId),
     prisma.mcpClientGrant.groupBy({ by: ['oauthClientId', 'memberId'], where: { organizationId, kind: 'gateway', revokedAt: null } }),
     prisma.agentClientAllowlistEntry.groupBy({ by: ['status'], where: { organizationId }, _count: { _all: true } }),
     prisma.toolPolicyRule.findMany({ where: { organizationId } }).then((rows) => rows.map(toPolicyRule)),
     prisma.linkedAccount.groupBy({ by: ['appId'], where: { organizationId, revokedAt: null }, _count: { _all: true } }),
     prisma.mcpToolCatalogEntry.findMany({
       where: { organizationId, retiredAt: null, readOnlyHint: null, destructiveHint: null },
-      select: { mcpServerId: true, toolName: true },
+      select: { id: true, mcpServerId: true, toolName: true },
     }),
     prisma.member.count({ where: { organizationId, active: true } }),
     prisma.ssoProvider.findFirst({ where: { organizationId }, select: { issuer: true } }),
+    prisma.mcpServer.findMany({ where: { organizationId, status: 'disabled' }, select: { slug: true } }).then((rows) => new Set(rows.map((r) => r.slug))),
   ])
   const statusCount = (s: string) => byStatus.find((r) => r.status === s)?._count._all ?? 0
   const clientIds = [...new Set([...byClient.flatMap((r) => (r.oauthClientId ? [r.oauthClientId] : [])), ...grants.map((g) => g.oauthClientId)])]
@@ -83,10 +86,14 @@ home.get('/v1/home', async (c) => {
       ...connectors.flatMap((cn) => (cn.createdByMemberId ? [cn.createdByMemberId] : [])),
     ]),
   ]
-  const [clients, members, apps] = await Promise.all([
+  const [clients, members, apps, reviewedTools] = await Promise.all([
     prisma.mcpOAuthClient.findMany({ where: { clientId: { in: clientIds } }, select: { clientId: true, clientName: true } }),
     prisma.member.findMany({ where: { organizationId, id: { in: memberIds } }, select: { id: true, user: { select: { name: true, email: true } } } }),
     prisma.upstreamOAuthApp.findMany({ where: { organizationId }, select: { id: true, mcpServerId: true } }),
+    prisma.mcpToolCatalogChange.findMany({
+      where: { organizationId, afterEntryId: { in: unannotated.map((t) => t.id) }, acknowledgedAt: { not: null } },
+      select: { afterEntryId: true },
+    }),
   ])
   const nameOf = new Map(clients.map((cl) => [cl.clientId, cl.clientName]))
   nameOf.set(API_KEY_CLIENT_ID, API_KEY_CLIENT_NAME)
@@ -108,9 +115,14 @@ home.get('/v1/home', async (c) => {
 
   const linkedBy = new Map(apps.map((a) => [a.mcpServerId, linked.find((l) => l.appId === a.id)?._count._all ?? 0]))
   const named = new Set(rules.filter((r) => r.selectorKind === 'name').map((r) => `${r.mcpServerId}/${r.toolName}`))
+  // Reviewed on the Changes tab, or waiting there: not asked a second time here.
+  const covered = new Set([
+    ...reviewedTools.map((r) => r.afterEntryId),
+    ...[...toolChanges.values()].flat().flatMap((ch) => (ch.needsDecision ? [ch.afterId] : [])),
+  ])
   const undecided = new Map<string, number>()
   for (const t of unannotated) {
-    if (!named.has(`${t.mcpServerId}/${t.toolName}`)) undecided.set(t.mcpServerId, (undecided.get(t.mcpServerId) ?? 0) + 1)
+    if (!named.has(`${t.mcpServerId}/${t.toolName}`) && !covered.has(t.id)) undecided.set(t.mcpServerId, (undecided.get(t.mcpServerId) ?? 0) + 1)
   }
   const nameOfConnector = (slug: string) => connectors.find((cn) => cn.slug === slug)?.name ?? slug
   const slugs = new Set([...connectors.map((cn) => cn.slug), ...byServer.map((r) => r.mcpServerId)])
@@ -158,7 +170,18 @@ home.get('/v1/home', async (c) => {
       aiToolRequests: openRequests.length,
       reviews: connectorReviews.map((r) => ({ id: r.id, title: `${nameOfConnector(r.mcpServerId!)} connector is waiting for review`, submittedBy: memberName(r.submittedByMemberId) })),
       otherReviews: reviews.length - connectorReviews.length,
-      catalogChanges,
+      // One row per connector. A disabled one serves nobody, so its changes wait until it is back.
+      toolChanges: [...toolChanges]
+        .filter(([slug]) => !disabled.has(slug))
+        .map(([slug, changes]) => ({
+          slug,
+          name: nameOfConnector(slug),
+          decisions: decisionCount(changes),
+          // Set when the first listing is all there is to decide.
+          firstSeen: changes.some((ch) => ch.needsDecision && !ch.firstSeen) ? 0 : changes.filter((ch) => ch.firstSeen).length,
+        }))
+        .filter((r) => r.decisions > 0)
+        .sort((a, b) => b.decisions - a.decisions || a.name.localeCompare(b.name)),
       unannotated: [...undecided].map(([slug, count]) => ({ slug, name: nameOfConnector(slug), count })),
     },
     recent,
