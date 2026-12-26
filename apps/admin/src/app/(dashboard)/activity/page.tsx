@@ -132,6 +132,10 @@ function describe(e: AuditEntry): string {
       const list = Array.isArray(m.domains) && m.domains.length ? m.domains.join(', ') : (m.domain ?? 'verified domains')
       return `Disabled domain auto-join for ${list}`
     }
+    case 'onboarding.step.skip':
+      return `Skipped the ${m.step === 'team' ? 'Tell your team' : 'Company SSO'} setup step`
+    case 'onboarding.step.unskip':
+      return `Brought back the ${m.step === 'team' ? 'Tell your team' : 'Company SSO'} setup step`
     default:
       return e.action.replaceAll('_', ' ').replaceAll('.', ' · ')
   }

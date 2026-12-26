@@ -2,6 +2,8 @@ import { Hono, type Context } from 'hono'
 import { z } from 'zod'
 import { auth } from '../auth.js'
 import { prisma } from '../db.js'
+import { audit } from '../lib/audit.js'
+import { googleWorkspaceDomain } from '../lib/auto-join.js'
 import { commercialSummary, countActiveSeats, refreshOrgStatus } from '../lib/commercial.js'
 import { isPlatformOperator } from '../middleware/operator.js'
 import { CHECKRAIL_ADMINS_TEAM, seedCheckRailAdminsSafely } from '../catalog/seed-checkrail-admins.js'
@@ -80,13 +82,14 @@ me.get('/v1/me', async (c) => {
   }
 
   const ctx = memberResult
-  const [organization, isPlatformOperatorFlag, commercial] = await Promise.all([
+  const [organization, isPlatformOperatorFlag, commercial, homePreference] = await Promise.all([
     prisma.organization.findUnique({
       where: { id: ctx.organizationId },
       select: { id: true, name: true, slug: true },
     }),
     isPlatformOperator(ctx.userId, session.session.id),
     prisma.organizationCommercial.findUnique({ where: { organizationId: ctx.organizationId } }),
+    prisma.memberHomePreference.findUnique({ where: { memberId: ctx.memberId }, select: { hidden: true } }),
   ])
 
   let billing = null
@@ -102,6 +105,7 @@ me.get('/v1/me', async (c) => {
     organizations,
     canCreateOrganization: !scope.scoped && (env.selfServeSignup || env.openSignup),
     member: { id: ctx.memberId, orgRole: ctx.orgRole },
+    homeHidden: homePreference?.hidden ?? [],
     productRoles: ctx.productRoles,
     isPlatformOperator: isPlatformOperatorFlag,
     billing,
@@ -111,9 +115,55 @@ me.get('/v1/me', async (c) => {
   })
 })
 
+/** Optional parts of Home a Member can hide for themselves. */
+const homeSections = ['guide', 'welcome'] as const
+
+me.put('/v1/me/home', requireMember(), async (c) => {
+  const parsed = z.object({ hidden: z.array(z.enum(homeSections)) }).safeParse(await c.req.json().catch(() => null))
+  if (!parsed.success) return c.json({ error: 'invalid_request', issues: parsed.error.issues }, 400)
+  const { memberId } = c.get('member')
+  const hidden = [...new Set(parsed.data.hidden)]
+  await prisma.memberHomePreference.upsert({ where: { memberId }, create: { memberId, hidden }, update: { hidden } })
+  return c.json({ homeHidden: hidden })
+})
+
 /**
- * Get started: five steps that tick themselves from existing tables on
- * every call — there is no onboarding table to drift, and the UI never ticks one.
+ * Steps an org can do without: small teams have nobody to tell, and not everyone runs an IdP.
+ * The rest are what CheckRail is for; an admin who wants none of it hides the whole guide.
+ */
+const skippableSteps = ['sso', 'team'] as const
+
+me.put('/v1/me/onboarding/steps/:step', requireMember(), async (c) => {
+  const ctx = c.get('member')
+  if (!hasRole(ctx.productRoles, 'admin')) return c.json({ error: 'forbidden', required: 'admin' }, 403)
+  const step = z.enum(skippableSteps).safeParse(c.req.param('step'))
+  if (!step.success) return c.json({ error: 'step_not_skippable' }, 400)
+  const body = z.object({ skipped: z.boolean() }).safeParse(await c.req.json().catch(() => null))
+  if (!body.success) return c.json({ error: 'invalid_request', issues: body.error.issues }, 400)
+  const { organizationId } = ctx
+  // ponytail: read then write; two admins skipping different steps in the same instant can lose one, and it is one click to redo.
+  const current = await prisma.organizationSettings.findUnique({ where: { organizationId }, select: { onboardingSkipped: true } })
+  const others = (current?.onboardingSkipped ?? []).filter((s) => s !== step.data)
+  const onboardingSkipped = body.data.skipped ? [...others, step.data] : others
+  await prisma.organizationSettings.upsert({
+    where: { organizationId },
+    create: { organizationId, onboardingSkipped },
+    update: { onboardingSkipped },
+  })
+  await audit({
+    organizationId,
+    actorMemberId: ctx.memberId,
+    action: body.data.skipped ? 'onboarding.step.skip' : 'onboarding.step.unskip',
+    targetType: 'organization',
+    targetId: organizationId,
+    metadata: { step: step.data },
+  })
+  return c.json({ skipped: onboardingSkipped })
+})
+
+/**
+ * Get started: steps that tick themselves from existing tables on every call; the UI never
+ * ticks one. The only stored state is which optional steps an admin skipped.
  * Admins only; others get 403.
  */
 me.get('/v1/me/onboarding', requireMember(), async (c) => {
@@ -130,7 +180,7 @@ me.get('/v1/me/onboarding', requireMember(), async (c) => {
     })
   }
 
-  const [organization, orgDomainState, ssoProviders, connector, aiTool, firstCall, connected] = await Promise.all([
+  const [organization, orgDomainState, ssoProviders, connector, aiTool, firstCall, connected, activeMembers, settings] = await Promise.all([
     prisma.organization.findUniqueOrThrow({ where: { id: org }, select: { slug: true } }),
     listOrgDomains(prisma, org),
     prisma.ssoProvider.findMany({ where: { organizationId: org }, select: { providerId: true, issuer: true } }),
@@ -146,7 +196,9 @@ me.get('/v1/me/onboarding', requireMember(), async (c) => {
       orderBy: { startedAt: 'asc' },
       select: { mcpServerId: true, toolName: true },
     }),
-    prisma.mcpClientGrant.groupBy({ by: ['memberId'], where: { organizationId: org, kind: 'gateway', revokedAt: null } }),
+    prisma.member.count({ where: { organizationId: org, active: true, mcpClientGrants: { some: { kind: 'gateway', revokedAt: null } } } }),
+    prisma.member.count({ where: { organizationId: org, active: true } }),
+    prisma.organizationSettings.findUnique({ where: { organizationId: org }, select: { onboardingSkipped: true } }),
   ])
   const ssoMembers = ssoProviders.length
     ? await prisma.member.count({
@@ -157,6 +209,9 @@ me.get('/v1/me/onboarding', requireMember(), async (c) => {
   const ssoName = issuer ? (URL.canParse(issuer) ? new URL(issuer).hostname : issuer) : null
   const who = aiTool ? aiTool.member.user.name || aiTool.member.user.email : null
   const verifiedDomains = orgDomainState.domains.filter((d) => d.verified)
+  // Google Workspace on the company's own verified domain is company sign-in too, no IdP setup needed.
+  const workspace = ssoMembers > 0 ? null : await googleWorkspaceDomain(org, verifiedDomains.map((d) => d.domain))
+  const skipped = new Set(settings?.onboardingSkipped)
   const pendingDomains = orgDomainState.domains.filter((d) => !d.verified && d.record)
   const domainStep =
     orgDomainState.domains.length > 0
@@ -188,14 +243,24 @@ me.get('/v1/me/onboarding', requireMember(), async (c) => {
     domainRecords: pendingDomainRecords,
     steps: {
       ...domainStep,
-      sso: { done: ssoMembers > 0, note: ssoName ? `${ssoName} connected · ${ssoMembers} member${ssoMembers === 1 ? '' : 's'} signed in with SSO` : null },
+      sso: {
+        done: ssoMembers > 0 || workspace !== null,
+        skipped: skipped.has('sso'),
+        note: workspace ? `Signed in with Google Workspace at ${workspace}` : ssoName ? `${ssoName} connected · ${ssoMembers} member${ssoMembers === 1 ? '' : 's'} signed in with SSO` : null,
+      },
       connector: { done: Boolean(connector), note: connector ? `${connector.name} enabled` : null },
       aitool: {
         done: Boolean(aiTool),
         note: aiTool ? `${aiTool.oauthClient.clientName ?? 'An AI tool'} connected · first sign-in by ${who}` : null,
       },
       firstcall: { done: Boolean(firstCall), note: firstCall ? `First call: ${firstCall.mcpServerId} · ${firstCall.toolName}` : null },
-      team: { done: connected.length >= 3, note: `${connected.length} member${connected.length === 1 ? '' : 's'} connected`, connected: connected.length },
+      team: {
+        // Three people, or everyone when the whole team is two.
+        done: connected >= 3 || (activeMembers === 2 && connected === 2),
+        skipped: skipped.has('team'),
+        note: `${connected} member${connected === 1 ? '' : 's'} connected`,
+        connected,
+      },
     },
   })
 })
