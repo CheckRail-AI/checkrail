@@ -279,8 +279,8 @@ all `@acme.com`); reset your local dev Postgres volume (`docker compose down -v 
 
 - Skip once: `git commit --no-verify` / `git push --no-verify`. CI runs the same checks, so skipping only defers the failure.
 - Pre-push API and gateway tests read `apps/api/.env` and `apps/gateway/.env`; copy each from its `.env.example` first.
-- Pre-push needs a migrated Postgres at `DATABASE_URL`: `docker compose up -d`, then `npm -w @checkrail-ai/api run db:deploy`. If the database refuses connections, the API tests fail and the push stops in about 15 seconds. A database that accepts connections but never answers takes about 2 minutes, because those tests wait for the timeout below.
-- The API test script sets `--test-timeout=30000` and `--test-force-exit`, so a hung test fails and a server or socket left open cannot keep the push waiting. A leaked handle in a passing run is not reported.
+- Pre-push needs a migrated Postgres at `DATABASE_URL`: `docker compose up -d`, then `npm -w @checkrail-ai/api run db:deploy`. If the database refuses connections, the API tests fail and the push stops in about 15 seconds. A database that accepts connections but never answers takes much longer (about 11 minutes on 4 cores), because each of those files waits for the timeouts below.
+- The API test script sets `--test-timeout=30000`, so a hung test fails, and preloads `apps/api/test/exit-watchdog.ts`, so a file kept alive for 60s by an open server, socket or timer fails and lists the open handles. Do not add `--test-force-exit`: it can exit before suites declared after a top-level `await` are registered, and still report success.
 - A GUI git client that fails with `npm: command not found` is not loading your shell's Node (nvm/fnm). Commit from a terminal, or make Node available on the client's PATH.
 
 ## Suggested pre-PR checklist

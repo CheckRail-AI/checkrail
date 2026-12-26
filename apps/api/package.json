@@ -12,7 +12,7 @@
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "auth:generate": "npx auth@1.7.14 generate --config src/auth.ts",
-    "test": "node --import tsx --test --test-timeout=30000 --test-force-exit test/*.test.ts && node --import tsx --test --test-timeout=30000 --test-force-exit test/serial/*.test.ts",
+    "test": "node --import tsx --import ./test/exit-watchdog.ts --test --test-timeout=30000 test/*.test.ts && node --import tsx --import ./test/exit-watchdog.ts --test --test-timeout=30000 test/serial/*.test.ts",
     "retention:purge": "tsx scripts/purge-invocation-events.ts",
     "seed:skill-pack": "tsx scripts/seed-skill-pack.ts"
   },

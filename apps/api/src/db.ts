@@ -8,7 +8,8 @@ import {
   withEnrollmentLock,
 } from './lib/commercial.js'
 
-const adapter = new PrismaPg({ connectionString: env.databaseUrl })
+// Idle connections must not keep a finished script or test file alive (pg's default holds it 10s).
+const adapter = new PrismaPg({ connectionString: env.databaseUrl, allowExitOnIdle: true })
 
 const base = new PrismaClient({ adapter })
 
