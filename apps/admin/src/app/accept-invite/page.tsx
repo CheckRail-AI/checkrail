@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { CheckRailLogo } from '@/components/CheckRailLogo'
+import { CheckEmail } from '@/components/check-email'
 
 interface InvitationPreview {
   organizationName: string
@@ -213,6 +214,19 @@ function AcceptInviteForm() {
     )
   }
 
+  if (sent) {
+    return (
+      <CheckEmail
+        email={preview.email}
+        help={`This invitation only works for that address. Not yours? Ask your ${preview.organizationName} admin to invite the right one.`}
+        error={error}
+        onResend={preview.existingUser ? emailSignInLink : joinAsNewUser}
+        // The other tab accepts the invitation.
+        onSignedIn={() => window.location.assign('/')}
+      />
+    )
+  }
+
   return (
     <div className="relative flex min-h-screen items-center justify-center bg-background px-4 overflow-hidden">
       <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[500px] h-[500px] bg-primary/5 rounded-full blur-[120px] pointer-events-none" />
@@ -267,9 +281,7 @@ function AcceptInviteForm() {
                       Continue with Google
                     </Button>
                   ) : null}
-                  {sent ? (
-                    <p className="text-sm" role="status">Check your inbox at <strong>{preview.email}</strong> and open the sign-in link in this browser.</p>
-                  ) : emailEnabled ? (
+                  {emailEnabled ? (
                     <Button type="button" className="w-full font-semibold" disabled={loading} onClick={() => void emailSignInLink()}>
                       {loading ? 'Sending…' : 'Email me a sign-in link'}
                     </Button>
@@ -279,23 +291,15 @@ function AcceptInviteForm() {
                 </>
               ) : (
                 <>
-                  {sent ? (
-                    <p className="text-sm" role="status">
-                      Check your email at <strong>{preview.email}</strong> for your sign-in link and open it in this browser.
-                    </p>
-                  ) : (
-                    <>
-                      <Button type="button" className="w-full font-semibold" disabled={loading} onClick={() => void joinAsNewUser()}>
-                        {loading ? 'Working…' : `Join ${preview.organizationName}`}
-                      </Button>
-                      {google ? (
-                        <Button type="button" variant="outline" className="w-full font-semibold" disabled={loading} onClick={() => void continueWithGoogle()}>
-                          Continue with Google as {preview.email}
-                        </Button>
-                      ) : null}
-                      <p className="text-center text-xs text-muted-foreground">No password needed.</p>
-                    </>
-                  )}
+                  <Button type="button" className="w-full font-semibold" disabled={loading} onClick={() => void joinAsNewUser()}>
+                    {loading ? 'Working…' : `Join ${preview.organizationName}`}
+                  </Button>
+                  {google ? (
+                    <Button type="button" variant="outline" className="w-full font-semibold" disabled={loading} onClick={() => void continueWithGoogle()}>
+                      Continue with Google as {preview.email}
+                    </Button>
+                  ) : null}
+                  <p className="text-center text-xs text-muted-foreground">No password needed.</p>
                 </>
               )}
             </div>
