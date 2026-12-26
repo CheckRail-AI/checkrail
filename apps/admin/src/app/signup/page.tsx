@@ -11,6 +11,7 @@ import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { CheckRailLogo } from '@/components/CheckRailLogo'
+import { CheckEmail } from '@/components/check-email'
 
 /** Self-serve sign-up: an emailed sign-in link confirms the address, then you name your organization. No password. */
 export default function SignupPage() {
@@ -28,10 +29,8 @@ export default function SignupPage() {
       .catch(() => setEnabled(false))
   }, [])
 
-  async function onSubmit(e: React.FormEvent) {
-    e.preventDefault()
+  async function sendLink(): Promise<boolean> {
     setError(null)
-    setLoading(true)
     const { error: linkError } = await authClient.signIn.magicLink({
       name,
       email,
@@ -39,13 +38,46 @@ export default function SignupPage() {
       newUserCallbackURL: `${window.location.origin}/create-organization`,
       errorCallbackURL: `${window.location.origin}/login`,
     })
-    setLoading(false)
-    if (linkError) {
-      setError(linkError.message ?? 'Could not send the email. Try again.')
-      return
+    if (linkError) setError(linkError.message ?? 'Could not send the email. Try again.')
+    return !linkError
+  }
+
+  async function onSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    setLoading(true)
+    try {
+      if (!(await sendLink())) return
+      trackEvent('signup_magic_link_requested')
+      setSent(true)
+    } catch {
+      setError('Could not reach CheckRail. Try again.')
+    } finally {
+      setLoading(false)
     }
-    trackEvent('signup_magic_link_requested')
-    setSent(true)
+  }
+
+  if (sent) {
+    return (
+      <CheckEmail
+        email={email}
+        help={
+          <>
+            Check the address above. If your company signs in with SSO, no email comes:{' '}
+            <Link href="/login" className="underline underline-offset-4">
+              sign in instead
+            </Link>
+            .
+          </>
+        }
+        error={error}
+        onResend={async () => void (await sendLink())}
+        onChangeEmail={() => {
+          setError(null)
+          setSent(false)
+        }}
+        onSignedIn={() => window.location.assign('/')}
+      />
+    )
   }
 
   return (
@@ -64,10 +96,6 @@ export default function SignupPage() {
             <p className="text-sm text-muted-foreground">Loading…</p>
           ) : enabled === false ? (
             <p className="text-sm text-muted-foreground">Sign-up is by invitation on this CheckRail install. Ask your admin for an invite.</p>
-          ) : sent ? (
-            <p className="text-sm" role="status">
-              Check your inbox at <strong>{email}</strong> and open the sign-in link. You&apos;ll then name your organization.
-            </p>
           ) : (
             <form onSubmit={(e) => void onSubmit(e)} className="space-y-4">
               {error ? (

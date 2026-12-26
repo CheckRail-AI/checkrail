@@ -9,8 +9,9 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { CheckRailLogo } from '@/components/CheckRailLogo'
+import { CheckEmail } from '@/components/check-email'
 
 /** Where the email form is: asking, link sent, or no email on this install (ask an admin). */
 type Step = 'email' | 'sent' | 'no_email'
@@ -35,7 +36,7 @@ function ssoErrorText(code: string): string {
   if (code === 'invitation_required') return 'No CheckRail account for that Google address. Ask your admin for an invite link.'
   if (code === 'sso_domain') return 'Your company signs in with SSO. Enter your work email instead.'
   if (code === 'email_not_verified') return 'Google has not verified that address.'
-  if (code === 'INVALID_TOKEN') return 'That sign-in link has expired or was already used. Ask for a new one.'
+  if (code === 'INVALID_TOKEN') return 'That sign-in link has expired or was already used. Enter your email to get a new one.'
   return `Sign-in failed (${/^[a-z_]{1,64}$/.test(code) ? code : 'unknown error'}). Try again.`
 }
 
@@ -94,6 +95,11 @@ export default function LoginPage() {
       setStep('no_email')
       return
     }
+    await sendLink()
+  }
+
+  async function sendLink() {
+    setError(null)
     const { error: linkError } = await authClient.signIn.magicLink({
       email,
       callbackURL: `${window.location.origin}${nextPathFromLocation()}`,
@@ -131,6 +137,22 @@ export default function LoginPage() {
     } finally {
       setLoading(false)
     }
+  }
+
+  if (step === 'sent') {
+    return (
+      <CheckEmail
+        email={email}
+        help="Check the address above. Links only go to people who can use CheckRail: if nothing arrives, ask your admin for an invite."
+        error={error}
+        onResend={sendLink}
+        onChangeEmail={() => {
+          setError(null)
+          setStep('email')
+        }}
+        onSignedIn={() => window.location.assign(nextPathFromLocation())}
+      />
+    )
   }
 
   return (
@@ -183,17 +205,14 @@ export default function LoginPage() {
                 className="bg-input/30 border-input focus-visible:ring-ring placeholder:text-muted-foreground/40"
               />
             </div>
-            {step === 'sent' ? (
-              <p className="text-sm" role="status">
-                If <strong>{email}</strong> can use CheckRail, a sign-in link is on its way. Open it in this browser.
-              </p>
-            ) : step === 'no_email' ? (
-              <p className="text-sm" role="status">
-                This CheckRail install can&apos;t send email. Ask your admin for a sign-in link.
-              </p>
+            {step === 'no_email' ? (
+              <Alert role="status">
+                <AlertTitle>Ask your admin for a sign-in link</AlertTitle>
+                <AlertDescription>This CheckRail install can&apos;t send email. Open the link they give you in this browser.</AlertDescription>
+              </Alert>
             ) : null}
             <Button type="submit" className="w-full font-semibold" disabled={loading}>
-              {loading ? 'Working…' : step === 'sent' ? 'Send another link' : 'Continue with email'}
+              {loading ? 'Working…' : 'Continue with email'}
             </Button>
           </form>
           <p className="text-center text-xs text-muted-foreground">

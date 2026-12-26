@@ -228,8 +228,13 @@ function loginPage(returnTo: string, error?: string): string {
   returnTo = url.pathname + url.search;
   return pageShell({
     title: "Sign in",
-    body: `<main class="narrow"><div class="stack"><h1>Sign in to connect your AI tool</h1><p class="muted">Use your company account. Your AI tool never gets your sign-in.</p></div>
-${signInForm(returnTo, returnTo, signInErrorText(error))}</main>`,
+    body: signInForm({
+      heading: "Sign in to connect your AI tool",
+      intro: "Use your company account. Your AI tool never gets your sign-in.",
+      returnTo,
+      errorReturn: returnTo,
+      error: signInErrorText(error),
+    }),
   });
 }
 

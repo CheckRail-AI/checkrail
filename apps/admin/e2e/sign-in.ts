@@ -23,7 +23,7 @@ export async function signIn(page: Page, email: string) {
   await page.goto('/login')
   await page.getByLabel('Email').fill(email)
   await page.getByRole('button', { name: 'Continue with email' }).click()
-  await expect(page.getByRole('status')).toContainText('sign-in link is on its way')
+  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
   await page.goto(await signInLinkFor(email, since))
   // Editors and security reviewers land on Connectors, admins on Home: wait for the console itself.
   await expect(page.getByRole('navigation', { name: 'Admin' })).toBeVisible({ timeout: 15_000 })

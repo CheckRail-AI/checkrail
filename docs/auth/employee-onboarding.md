@@ -149,7 +149,7 @@ On `member.active = false` or org offboarding: API returns `401` → agent shows
 ### Sign-in UX copy
 
 - Email first: one **Email** field and **Continue**. The email's domain picks the SSO provider (Better Auth `POST /api/auth/sign-in/sso` with `email`) and the browser goes to the IdP with the email as `login_hint`.
-- No provider for the domain: CheckRail emails a 15-minute, single-use sign-in link, and never says whether the address has an account. **Continue with Google** is there when the platform has a Google client.
+- No provider for the domain: CheckRail emails a 15-minute, single-use sign-in link, and never says whether the address has an account. **Check your email** then replaces the form: the address, the spam-folder hint, **Resend link** (after 30 seconds) and **Use a different email**. It is the same on `/login`, `/signup`, invitations, and the API-hosted page that CheckRail Agent and AI tools open. CheckRail Agent waits 20 minutes for the browser, longer than the link lives. **Continue with Google** is there when the platform has a Google client.
 - No passwords anywhere (CheckRail stores none to leak or reset). Without SMTP, an org admin issues a one-hour link from **People → Members → Sign-in link** (plain Members whose only org is theirs) and passes it on like an invite link; the platform operator does for anyone; whoever has database access runs `scripts/sign-in-link.ts <email>` (the break-glass path, also for an owner on an SSO domain whose IdP is down).
 
 ---
