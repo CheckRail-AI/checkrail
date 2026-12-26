@@ -29,7 +29,8 @@ export interface HomeData {
     aiToolRequests: number
     reviews: { id: string; title: string; submittedBy: string }[]
     otherReviews: number
-    catalogChanges: number
+    /** `firstSeen`: tools in the first listing, when that is all there is to decide. */
+    toolChanges: { slug: string; name: string; decisions: number; firstSeen: number }[]
     unannotated: { slug: string; name: string; count: number }[]
   }
   recent: ActivityRow[]

@@ -10,19 +10,20 @@ import { VendorLogo } from '@/components/connectors/vendor-logo'
 import { apiFetch } from '@/lib/api'
 import { useSession } from '@/lib/session'
 
-type Filter = 'all' | 'enabled' | 'setup' | 'review' | 'laptop'
+type Filter = 'all' | 'enabled' | 'setup' | 'review' | 'laptop' | 'changes'
 const FILTERS: [Filter, string][] = [
   ['all', 'All'],
   ['enabled', 'Enabled'],
   ['setup', 'Needs setup'],
   ['review', 'In review'],
   ['laptop', 'Laptop only'],
+  ['changes', 'Tool changes'],
 ]
 const PAGE = 25
 
 interface Row {
   key: string
-  filter: Exclude<Filter, 'all'> | 'disabled'
+  filter: Exclude<Filter, 'all' | 'changes'> | 'disabled'
   href: string
   name: string
   icon?: string | null
@@ -32,6 +33,8 @@ interface Row {
   who: string
   linked: React.ReactNode
   calls: number | null
+  toolChanges: number
+  changesHref: string
 }
 
 /** Connectors: every connector with its lifecycle, rules, who can use it and how much it is used. */
@@ -124,6 +127,8 @@ export default function ConnectorsPage() {
                 </span>
               ),
             calls: live ? (c.calls7d ?? 0) : null,
+            toolChanges: c.toolChanges ?? 0,
+            changesHref: `/connectors/${c.slug}?tab=changes`,
           }
         }),
         ...data.deviceOnly.map(
@@ -146,14 +151,17 @@ export default function ConnectorsPage() {
               </Link>
             ),
             calls: licensed ? d.calls7d : null,
+            toolChanges: d.toolChanges,
+            changesHref: `/connectors/${encodeURIComponent(d.slug)}?tab=changes`,
           }),
         ),
       ]
     : []
-  const count = (f: Filter) => (f === 'all' ? rows.length : rows.filter((r) => r.filter === f).length)
+  const inFilter = (f: Filter) => (r: Row) => f === 'all' || (f === 'changes' ? r.toolChanges > 0 : r.filter === f)
+  const count = (f: Filter) => rows.filter(inFilter(f)).length
   const needle = q.trim().toLowerCase()
   const shown = rows
-    .filter((r) => filter === 'all' || r.filter === filter)
+    .filter(inFilter(filter))
     .filter((r) => !needle || `${r.name} ${r.url}`.toLowerCase().includes(needle))
     .sort((a, b) => (b.calls ?? -1) - (a.calls ?? -1) || a.name.localeCompare(b.name))
   const pages = Math.max(1, Math.ceil(shown.length / PAGE))
@@ -202,7 +210,7 @@ export default function ConnectorsPage() {
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by status">
-              {FILTERS.map(([f, label]) => (
+              {FILTERS.filter(([f]) => f !== 'changes' || filter === f || count(f) > 0).map(([f, label]) => (
                 <button
                   key={f}
                   type="button"
@@ -261,7 +269,16 @@ export default function ConnectorsPage() {
                         </div>
                       </div>
                     </td>
-                    <td>{r.status}</td>
+                    <td>
+                      <span className="flex flex-wrap items-center gap-1.5">
+                        {r.status}
+                        {r.toolChanges ? (
+                          <Link className="badge b-key no-underline" href={r.changesHref}>
+                            {r.toolChanges} to review
+                          </Link>
+                        ) : null}
+                      </span>
+                    </td>
                     <td className="text-muted-foreground">{r.policy}</td>
                     <td className="text-muted-foreground">{r.who}</td>
                     <td>{r.linked}</td>

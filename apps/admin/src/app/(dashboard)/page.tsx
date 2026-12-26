@@ -10,6 +10,9 @@ import { OutcomeBadge } from '@/components/usage/outcomes'
 import { apiFetch } from '@/lib/api'
 import { useSession } from '@/lib/session'
 
+/** Connectors with tool changes listed under Needs you before the rest fold. */
+const MAX_TOOL_CHANGES = 4
+
 const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 
 function NeedsLink({ href, title, sub, cta }: { href: string; title: string; sub: string; cta: string }) {
@@ -77,6 +80,7 @@ export default function HomePage() {
   const [requests, setRequests] = useState<AiToolRequest[]>([])
   const [teams, setTeams] = useState<{ id: string; name: string }[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [allChanges, setAllChanges] = useState(false)
 
   // Home is the admin's map; everyone else lands where their work is.
   useEffect(() => {
@@ -106,7 +110,7 @@ export default function HomePage() {
   const org = me?.organization?.name ?? 'your organization'
   const groups = groupRequests(requests)
   const needs = data
-    ? groups.length + data.needsYou.reviews.length + (data.needsYou.otherReviews ? 1 : 0) + data.needsYou.unannotated.length + (data.needsYou.catalogChanges ? 1 : 0)
+    ? groups.length + data.needsYou.reviews.length + (data.needsYou.otherReviews ? 1 : 0) + data.needsYou.unannotated.length + data.needsYou.toolChanges.length
     : 0
   const isNew = data ? data.aiTools.length === 0 && data.connectors.length === 0 : false
 
@@ -171,13 +175,23 @@ export default function HomePage() {
                 cta="Open policy"
               />
             ))}
-            {data.needsYou.catalogChanges ? (
+            {data.needsYou.toolChanges.slice(0, allChanges ? undefined : MAX_TOOL_CHANGES).map((t) => (
               <NeedsLink
-                href="/connectors"
-                title={`${data.needsYou.catalogChanges} tool change${data.needsYou.catalogChanges === 1 ? '' : 's'} to look at`}
-                sub="A connector added, removed or changed a tool"
-                cta="Open connectors"
+                key={`changes:${t.slug}`}
+                href={`/connectors/${encodeURIComponent(t.slug)}?tab=changes`}
+                title={
+                  t.firstSeen
+                    ? `${t.name}: ${t.firstSeen} tool${t.firstSeen === 1 ? '' : 's'} seen for the first time`
+                    : `${t.name}: ${t.decisions} tool change${t.decisions === 1 ? ' needs' : 's need'} a decision`
+                }
+                sub={t.firstSeen ? 'Check the list, deny any you don’t want, accept the rest.' : 'See what changed, then keep or deny each tool.'}
+                cta="Review"
               />
+            ))}
+            {data.needsYou.toolChanges.length > MAX_TOOL_CHANGES && !allChanges ? (
+              <button type="button" className="btn btn-sm self-start" onClick={() => setAllChanges(true)}>
+                Show {data.needsYou.toolChanges.length - MAX_TOOL_CHANGES} more with tool changes
+              </button>
             ) : null}
           </section>
 

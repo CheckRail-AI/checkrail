@@ -9,6 +9,7 @@ import { ToolPolicyTable, type AgentClientRef, type ApiRule } from '@/components
 import { ClientCredentialsSetup, HeadersSetup, LockDownPanel, SetupSteps, SignInReady, SignInSetup, afterRegisterSteps, lockDownItems, type Overview } from '@/components/connectors/sign-in-setup'
 import { ConnectorStatusBadge } from '@/components/connectors/status'
 import { TestPanel } from '@/components/connectors/test-panel'
+import { ToolChanges, useToolChanges } from '@/components/connectors/tool-changes'
 import { VendorLogo } from '@/components/connectors/vendor-logo'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { hostOf, type CatalogConnector, type CatalogTool, type Connector, type TeamRef } from '@/components/connectors/types'
@@ -28,7 +29,7 @@ interface Detail extends Connector {
     | null
 }
 
-type Tab = 'policy' | 'access' | 'signin' | 'lockdown' | 'linked' | 'usage'
+type Tab = 'policy' | 'changes' | 'access' | 'signin' | 'lockdown' | 'linked' | 'usage'
 const date = (iso: string) => new Date(iso).toLocaleDateString([], { day: 'numeric', month: 'short' })
 const ago = (iso: string | null) => (iso ? new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '—')
 
@@ -178,6 +179,9 @@ export default function ConnectorDetailPage() {
   const [changingUrl, setChangingUrl] = useState(false)
   const [confirm, setConfirm] = useState<{ title: string; body: string; action: string; go: () => void } | null>(null)
   const [catalogEntry, setCatalogEntry] = useState<CatalogConnector | undefined>(undefined)
+  // A server a Bundle defines has tool changes too, but no connector to open: only the changes show.
+  const [bundleServer, setBundleServer] = useState(false)
+  const toolChanges = useToolChanges(connector?.slug ?? (bundleServer ? id : undefined), isSecurity)
 
   const load = useCallback(async () => {
     const r = await apiFetch<{ connector: Detail }>(`/v1/connectors/${encodeURIComponent(id)}`)
@@ -212,8 +216,11 @@ export default function ConnectorDetailPage() {
       router.replace('/')
       return
     }
-    load().catch((e) => setError(e instanceof Error ? e.message : 'Failed to load'))
-  }, [hasRole, isSecurity, load, loading, router])
+    load().catch((e) => {
+      if (isSecurity && e instanceof ApiError && e.status === 404 && params.get('tab') === 'changes') setBundleServer(true)
+      else setError(e instanceof Error ? e.message : 'Failed to load')
+    })
+  }, [hasRole, isSecurity, load, loading, params, router])
 
   /** `done: null` when the action leaves the page (nothing to reload). */
   async function run(action: () => Promise<unknown>, done: string | null) {
@@ -235,6 +242,17 @@ export default function ConnectorDetailPage() {
   const act = (path: string, done: string) =>
     run(() => apiFetch(`/v1/connectors/${encodeURIComponent(connector!.slug)}/${path}`, { method: 'POST', body: '{}' }), done)
 
+  if (bundleServer) {
+    return (
+      <>
+        <Link href="/connectors" className="text-[13px] no-underline">
+          ← Connectors
+        </Link>
+        <h1 className="m-0 text-[28px] leading-9 font-semibold">{id}</h1>
+        <ToolChanges slug={id} name={id} changes={toolChanges.changes} error={toolChanges.error} onReviewed={toolChanges.reload} />
+      </>
+    )
+  }
   if (!connector) {
     return error ? <p className="text-denied">{error}</p> : <div className="card h-40 animate-pulse" aria-label="Loading connector" />
   }
@@ -254,6 +272,7 @@ export default function ConnectorDetailPage() {
   const lockDone = lockItems.filter((i) => confirmed.includes(i.title)).length
   const tabs: [Tab, string][] = [
     ['policy', 'Policy'],
+    ...(isSecurity ? ([['changes', toolChanges.decisions ? `Changes · ${toolChanges.decisions}` : 'Changes']] as [Tab, string][]) : []),
     ['access', 'Access'],
     ...(hasSignIn ? ([['signin', 'Sign-in']] as [Tab, string][]) : []),
     ...(isAdmin ? ([['lockdown', appSaved ? `Lock-down · ${lockDone}/${lockItems.length}` : 'Lock-down']] as [Tab, string][]) : []),
@@ -404,7 +423,7 @@ export default function ConnectorDetailPage() {
             testing ? (
               <div className="card flex flex-col gap-3 p-5">
                 <b>Refresh the tool list</b>
-                <TestPanel key={connector.url} slug={slug} name={connector.name} icon={connector.icon} authType={connector.auth.type} onTools={() => void load()} />
+                <TestPanel key={connector.url} slug={slug} name={connector.name} icon={connector.icon} authType={connector.auth.type} onTools={() => void Promise.all([load(), toolChanges.reload()])} />
               </div>
             ) : (
               <button type="button" className="btn btn-sm self-start" onClick={() => setTesting(true)}>
@@ -413,6 +432,16 @@ export default function ConnectorDetailPage() {
             )
           ) : null}
         </>
+      ) : null}
+
+      {tab === 'changes' && isSecurity ? (
+        <ToolChanges
+          slug={slug}
+          name={connector.name}
+          changes={toolChanges.changes}
+          error={toolChanges.error}
+          onReviewed={() => Promise.all([load(), toolChanges.reload()])}
+        />
       ) : null}
 
       {tab === 'access' ? (
