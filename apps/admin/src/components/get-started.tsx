@@ -4,16 +4,17 @@ import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
 import { ArrowRight } from 'lucide-react'
 import { apiFetch, ApiError } from '@/lib/api'
+import type { HomeSection } from '@/lib/rbac'
 import { useSession } from '@/lib/session'
 import { DnsTxtRecord, DOMAIN_VERIFY_ERRORS } from '@/components/domain-record'
 
-/** `/v1/me/onboarding`: steps the API ticks from what it sees; the UI never ticks one. */
+/** `/v1/me/onboarding`: steps the API ticks from what it sees; the UI never ticks one, only skips. */
 export interface Onboarding {
   orgEndpoint: string | null
   mcpUrl: string
   domainRecord?: { domain: string; host: string; value: string } | null
   domainRecords?: { id: string; domain: string; host: string; value: string }[]
-  steps: Partial<Record<StepKey, { done: boolean; note: string | null }>>
+  steps: Partial<Record<StepKey, { done: boolean; skipped?: boolean; note: string | null }>>
 }
 
 type StepKey = 'domain' | 'sso' | 'connector' | 'aitool' | 'firstcall' | 'team'
@@ -28,6 +29,8 @@ export const STEPS: {
   cta: string
   why: string
   doneWhen: string
+  /** The org can do without it, so an admin may skip it (the API accepts only these). */
+  optional?: boolean
 }[] = [
   {
     key: 'domain',
@@ -48,8 +51,9 @@ export const STEPS: {
     minutes: 10,
     href: '/settings/sso',
     cta: 'Open SSO settings',
-    why: 'Every call through CheckRail is tied to a real person. Members sign in with your identity provider, and when someone leaves, deactivating them there ends their access here too.',
-    doneWhen: 'Ticks when the first member signs in through SSO.',
+    why: 'Every call through CheckRail is tied to a real person. On Google Workspace? Verify your company domain, sign in with Google, and this is done. To require Okta, Entra or Google for everyone on your domain, set up SSO.',
+    doneWhen: 'Ticks when a member signs in through SSO, or with Google Workspace on your verified domain.',
+    optional: true,
   },
   {
     key: 'connector',
@@ -92,12 +96,13 @@ export const STEPS: {
     minutes: 2,
     href: '/people/members',
     cta: 'See who has connected',
-    why: 'Send your team a short message. They connect from inside their AI tool and link their own accounts on the way in.',
-    doneWhen: 'Ticks when three members have connected.',
+    why: 'Send your team a short message. They connect from inside their AI tool and link their own accounts on the way in. Working on your own for now? Skip this and invite people whenever you like.',
+    doneWhen: 'Ticks when three members have connected, or both of you in a team of two.',
+    optional: true,
   },
 ]
 
-export function useOnboarding() {
+export function useOnboarding(enabled = true) {
   const [data, setData] = useState<Onboarding | null>(null)
   const [error, setError] = useState<string | null>(null)
   const refresh = useCallback(() => {
@@ -106,17 +111,46 @@ export function useOnboarding() {
       .catch((e) => setError(e instanceof Error ? e.message : 'Failed to load'))
   }, [])
   useEffect(() => {
+    if (!enabled) return
     refresh()
-  }, [refresh])
-  return { data, error, refresh }
+    window.addEventListener('checkrail:onboarding-changed', refresh)
+    return () => window.removeEventListener('checkrail:onboarding-changed', refresh)
+  }, [enabled, refresh])
+  return { data, error }
 }
 
 export function activeSteps(data: Onboarding) {
   return STEPS.filter((s) => s.key in data.steps)
 }
 
-export function doneCount(data: Onboarding) {
-  return activeSteps(data).filter((s) => data.steps[s.key]?.done).length
+/** Progress over the steps that count: a skipped step drops out, unless it got done anyway. */
+export function progress(data: Pick<Onboarding, 'steps'>) {
+  const counted = STEPS.filter((s) => {
+    const state = data.steps[s.key]
+    return state && (state.done || !state.skipped)
+  })
+  const open = counted.filter((s) => !data.steps[s.key]?.done)
+  return { done: counted.length - open.length, total: counted.length, open, next: open[0] }
+}
+
+/** Skip an optional step for the whole org, or bring it back. */
+export async function skipStep(key: StepKey, skipped: boolean) {
+  await apiFetch(`/v1/me/onboarding/steps/${key}`, { method: 'PUT', body: JSON.stringify({ skipped }) })
+  window.dispatchEvent(new Event('checkrail:onboarding-changed'))
+}
+
+/** What the signed-in Member hid on Home, and a way to change it. Theirs alone, on every browser. */
+export function useHomeSections() {
+  const { me, refresh } = useSession()
+  const hidden = me?.homeHidden ?? []
+  return {
+    isHidden: (section: HomeSection) => hidden.includes(section),
+    setHidden: async (section: HomeSection, hide: boolean) => {
+      const next = [...hidden.filter((s) => s !== section), ...(hide ? [section] : [])]
+      await apiFetch('/v1/me/home', { method: 'PUT', body: JSON.stringify({ hidden: next }) })
+      await refresh()
+    },
+  }
 }
 
 function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
@@ -136,7 +170,9 @@ function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) 
 
 export function GetStarted() {
   const { me } = useSession()
-  const { data, error, refresh } = useOnboarding()
+  const { data, error } = useOnboarding()
+  const { isHidden, setHidden } = useHomeSections()
+  const [actionError, setActionError] = useState<string | null>(null)
   const [openKey, setOpenKey] = useState<StepKey | 'none' | null>(null)
   const [verifyingDomain, setVerifyingDomain] = useState(false)
   const [domainError, setDomainError] = useState<string | null>(null)
@@ -151,7 +187,6 @@ export function GetStarted() {
     setVerifyingDomain(true)
     try {
       await apiFetch('/v1/organization-domain/verify', { method: 'POST', body: '{}' })
-      refresh()
       window.dispatchEvent(new Event('checkrail:onboarding-changed'))
     } catch (err) {
       const code = err instanceof ApiError ? err.message : ''
@@ -165,11 +200,14 @@ export function GetStarted() {
   if (!data) return <p className="text-muted-foreground">Loading…</p>
 
   const steps = activeSteps(data)
-  const total = steps.length
-  const done = doneCount(data)
-  const next = steps.find((s) => !data.steps[s.key]?.done)
+  const { done, total, open: openSteps, next } = progress(data)
+  const guideHidden = isHidden('guide')
   const open = openKey === 'none' ? null : (openKey ?? next?.key ?? null)
-  const minutesLeft = steps.filter((s) => !data.steps[s.key]?.done).reduce((n, s) => n + s.minutes, 0)
+  const minutesLeft = openSteps.reduce((n, s) => n + s.minutes, 0)
+  const attempt = (action: Promise<void>) => {
+    setActionError(null)
+    action.catch(() => setActionError('That did not save. Try again.'))
+  }
   const on = (k: StepKey) => (data.steps[k]?.done ? 'mini mini-on' : 'mini')
 
   const pendingDomainRecords = data.domainRecords?.length
@@ -184,11 +222,20 @@ export function GetStarted() {
         <div className="flex max-w-[680px] flex-col gap-1.5">
           <h1 className="m-0 text-[28px] leading-9 font-semibold">Get started</h1>
           <p className="m-0 text-muted-foreground">
-            {total === 6 ? 'Six' : 'Five'} steps to have {org}’s AI tools reaching your services through CheckRail. About 30 minutes. Each step ticks
-            itself when CheckRail sees it happen.
+            A few steps to have {org}’s AI tools reaching your services through CheckRail. Go at your own pace: each step ticks itself when
+            CheckRail sees it happen, and you can skip the optional ones.
           </p>
         </div>
+        <button type="button" className="btn" onClick={() => attempt(setHidden('guide', !guideHidden))}>
+          {guideHidden ? 'Show guide on Home' : 'Hide guide'}
+        </button>
       </div>
+      {actionError ? <p className="m-0 text-denied" role="alert">{actionError}</p> : null}
+      {guideHidden ? (
+        <p className="m-0 text-muted-foreground" role="status">
+          Hidden from your Home and sidebar. Other admins still see it. You can bring it back here, or from Customize on Home.
+        </p>
+      ) : null}
 
       <div className="flex flex-wrap items-center gap-3.5">
         <div
@@ -211,6 +258,7 @@ export function GetStarted() {
           {steps.map((step, i) => {
             const state = data.steps[step.key]
             const isDone = Boolean(state?.done)
+            const isSkipped = Boolean(state?.skipped) && !isDone
             const isNext = next?.key === step.key
             const expanded = open === step.key
             return (
@@ -232,11 +280,13 @@ export function GetStarted() {
                         ? pendingDomainRecords.length === 1
                           ? `${pendingDomainRecords[0]!.domain} · ${step.summary}`
                           : `${pendingDomainRecords.length} domains · DNS TXT records`
-                        : step.summary}
+                        : step.optional
+                          ? `${step.summary} · optional`
+                          : step.summary}
                     </span>
                   </span>
                   <span className={isDone ? 'badge b-allow' : isNext ? 'badge b-pend' : 'badge'}>
-                    {isDone ? 'done' : isNext ? 'next' : `${step.minutes} minutes`}
+                    {isDone ? 'done' : isSkipped ? 'skipped' : isNext ? 'next' : `${step.minutes} minutes`}
                   </span>
                 </button>
                 {expanded && !isDone ? (
@@ -317,6 +367,11 @@ export function GetStarted() {
                         </Link>
                       )}
                       {step.key === 'team' ? <CopyButton text={message} label="Copy message" /> : null}
+                      {step.optional ? (
+                        <button type="button" className="btn btn-ghost" onClick={() => attempt(skipStep(step.key, !isSkipped).then(() => setOpenKey(null)))}>
+                          {isSkipped ? 'Bring this step back' : 'Skip this step'}
+                        </button>
+                      ) : null}
                       <span className="text-[13px] text-muted-foreground">About {step.minutes} minutes</span>
                     </div>
                     <span className="text-[13px] text-muted-foreground">{step.doneWhen}</span>
@@ -375,7 +430,8 @@ export function GetStarted() {
           </div>
 
           <span className="text-[13px] text-muted-foreground">
-            Progress is shared by everyone with the admin role. After the last step this guide leaves the sidebar.
+            Progress and skipped steps are shared by everyone with the admin role; hiding the guide is just for you. After the last step it
+            leaves the sidebar.
           </span>
         </aside>
       </div>

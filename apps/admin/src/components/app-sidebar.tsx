@@ -38,6 +38,7 @@ import type { ProductRole } from '@/lib/rbac'
 import { useSession } from '@/lib/session'
 import { Sidebar, useSidebar } from '@/components/ui/sidebar'
 import { OrgSwitcher } from '@/components/org-switcher'
+import { progress, type Onboarding } from '@/components/get-started'
 import { CheckRailLogo } from '@/components/CheckRailLogo'
 import { SocialMenuItems } from '@/components/social-links'
 import {
@@ -143,19 +144,17 @@ export function AppSidebar() {
   const isAdmin = hasRole('admin')
   const isSecurity = hasRole('security')
 
-  // Get started sits on top while setup is unfinished, with its progress; done = gone.
+  // Get started sits on top while setup is unfinished, with its progress; done, or hidden by this admin = gone.
   // Counts are re-read on navigation, so a step ticked elsewhere shows on the next page.
+  const guideHidden = me?.homeHidden?.includes('guide') ?? false
   const [setup, setSetup] = useState<{ done: number; total: number } | null>(null)
   const [openRequests, setOpenRequests] = useState(0)
   const [waitingReviews, setWaitingReviews] = useState(0)
   useEffect(() => {
     if (!isAdmin) return
     const loadOnboarding = () =>
-      apiFetch<{ steps: Record<string, { done: boolean }> }>('/v1/me/onboarding')
-        .then(({ steps }) => {
-          const all = Object.values(steps)
-          setSetup({ done: all.filter((s) => s.done).length, total: all.length })
-        })
+      apiFetch<Onboarding>('/v1/me/onboarding')
+        .then((data) => setSetup(progress(data)))
         .catch(() => undefined)
     void loadOnboarding()
     apiFetch<{ openCount: number }>('/v1/agent-client-allowlist/requests')
@@ -217,7 +216,7 @@ export function AppSidebar() {
         </div>
 
         <div className="flex flex-col gap-0.5">
-          {isAdmin && setup && setup.done < setup.total ? (
+          {isAdmin && !guideHidden && setup && setup.done < setup.total ? (
             <NavLink
               item={{ href: '/get-started', label: 'Get started', icon: CircleCheck }}
               pathname={pathname}

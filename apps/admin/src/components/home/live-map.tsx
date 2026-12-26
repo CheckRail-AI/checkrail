@@ -7,6 +7,8 @@ import type { Outcome } from '@/components/usage/outcomes'
 export interface HomeData {
   since: string
   totals: { calls: number; allowed: number; errors: number; denied: number; notLinked: number; notApproved: number }
+  /** The last 7 days. Absent from older APIs. */
+  week?: { calls: number; denied: number; people: number }
   members: { active: number; sso: string | null }
   aiTools: { client: string; name: string; calls: number; members: number }[]
   allowedAiTools: number

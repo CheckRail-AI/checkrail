@@ -29,6 +29,38 @@ test.describe('console (the Agent Identity design)', () => {
     }
   })
 
+  test('an admin can skip an optional step, hide the setup guide and the welcome, and bring them back', async ({ page }) => {
+    await signIn(page, ADMIN_EMAIL)
+    const nav = page.getByRole('navigation', { name: 'Admin' })
+    await page.goto('/get-started')
+    const team = page.getByRole('listitem').filter({ hasText: 'Tell your team' })
+    await team.getByRole('button', { name: /Tell your team/ }).click()
+    await team.getByRole('button', { name: 'Skip this step' }).click()
+    await expect(team).toContainText('skipped')
+    await team.getByRole('button', { name: /Tell your team/ }).click()
+    await team.getByRole('button', { name: 'Bring this step back' }).click()
+    await expect(team).not.toContainText('skipped')
+
+    await page.goto('/')
+    await page.getByRole('button', { name: 'Hide guide' }).click()
+    await expect(page.getByRole('progressbar', { name: 'Setup progress' })).toHaveCount(0)
+    await expect(nav.getByRole('link', { name: /^Get started/ })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Hide welcome' }).click()
+    await expect(page.getByRole('button', { name: 'Hide welcome' })).toHaveCount(0)
+    // Saved to the account, not the tab.
+    await page.reload()
+    await expect(page.getByText('Who is asking?')).toBeVisible()
+    await expect(page.getByRole('button', { name: /^Hide (guide|welcome)$/ })).toHaveCount(0)
+
+    await page.getByRole('button', { name: 'Customize' }).click()
+    await page.getByRole('menuitemcheckbox', { name: 'Setup guide' }).click()
+    await expect(page.getByRole('progressbar', { name: 'Setup progress' })).toBeVisible()
+    await page.getByRole('menuitemcheckbox', { name: 'Welcome and stats' }).click()
+    await expect(page.getByRole('button', { name: 'Hide welcome' })).toHaveCount(1)
+    await page.keyboard.press('Escape')
+    await expect(nav.getByRole('link', { name: /^Get started/ })).toBeVisible()
+  })
+
   test('Connectors, Add connector and Policies open', async ({ page }) => {
     await signIn(page, ADMIN_EMAIL)
     const nav = page.getByRole('navigation', { name: 'Admin' })

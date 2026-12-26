@@ -16,6 +16,8 @@ export interface BillingSummary {
   stripeSubscriptionId?: string | null
 }
 
+export type HomeSection = 'guide' | 'welcome'
+
 export interface MeResponse {
   user: { id: string; email: string; name?: string; emailVerified?: boolean }
   organization: { id: string; name: string; slug: string } | null
@@ -24,6 +26,8 @@ export interface MeResponse {
   /** Self-serve sign-up is on: a user with no org may create one. */
   canCreateOrganization?: boolean
   member: { id: string; orgRole: string } | null
+  /** What this Member hid on Home. Absent from older APIs. */
+  homeHidden?: HomeSection[]
   productRoles: ProductRole[]
   isPlatformOperator?: boolean
   billing?: BillingSummary | null
