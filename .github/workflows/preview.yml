@@ -2,7 +2,8 @@ name: preview
 
 # Asks the private ops repo to deploy a pull request as a throwaway test stack while it has
 # the "preview" label: on the label, on each push, and again to delete it when the label or
-# the pull request goes. Only people who can label pull requests here can start one.
+# the pull request goes. Closing always asks for the delete, label or not: the ops repo can
+# also deploy a pull request by hand. Only people who can label pull requests here can start one.
 #
 # pull_request_target, because the dispatch token's environment is limited to main. It runs
 # this file from main and must never check out or run code of the pull request. Pull requests
@@ -20,9 +21,15 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository &&
       (
         github.event.action == 'closed' ||
-        (contains(fromJSON('["labeled", "unlabeled"]'), github.event.action) && github.event.label.name == 'preview') ||
+        (github.event.action == 'labeled' && github.event.label.name == 'preview' && github.event.pull_request.state == 'open') ||
+        (github.event.action == 'unlabeled' && github.event.label.name == 'preview') ||
         (contains(fromJSON('["synchronize", "reopened"]'), github.event.action) && contains(github.event.pull_request.labels.*.name, 'preview'))
       )
+    # In order, so a deploy can't reach the ops repo after the delete that followed it. On the
+    # job, not the workflow: a skipped event must not replace one that waits.
+    concurrency:
+      group: preview-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
     environment: ops-dispatch
     runs-on: ubuntu-latest
     timeout-minutes: 5
