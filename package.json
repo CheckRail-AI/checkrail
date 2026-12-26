@@ -50,12 +50,15 @@
         "smoke:local-proxy": "./scripts/smoke-local-proxy.sh",
         "smoke:cloud-gateway": "./scripts/smoke-cloud-gateway.sh"
     },
+    "dependencies": {
+        "dotenv": "^16.5.0"
+    },
     "devDependencies": {
-        "@types/node": "^25.9.2",
+        "@types/node": "^25.9.13",
         "@typescript/native": "npm:typescript@^7.0.2",
         "esbuild": "^0.28.1",
-        "tsx": "^4.19.4",
-        "turbo": "^2.11.10",
+        "tsx": "^4.23.16",
+        "turbo": "^2.11.17",
         "typescript": "npm:@typescript/typescript6@^6.0.2"
     },
     "overrides": {
@@ -66,7 +69,7 @@
         "next": "^16.4.6",
         "cross-spawn@^7.0.0": "^7.1.2",
         "ws@^8.0.0": "^8.23.1",
-        "@modelcontextprotocol/sdk@^1.0.0": "1.32.2",
+        "@modelcontextprotocol/sdk@^1.0.0": "1.32.3",
         "zod@^4.0.0": "^4.6.7",
         "@activecampaign/postmark-mcp@2.1.1": {
             "zod": "^4.6.7"

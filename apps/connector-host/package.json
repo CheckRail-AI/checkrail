@@ -13,10 +13,10 @@
   "dependencies": {
     "@activecampaign/postmark-mcp": "2.1.1",
     "@brave/brave-search-mcp-server": "2.2.0",
-    "@iterable/mcp": "1.9.1",
-    "@mailgun/mcp-server": "2.3.1",
+    "@iterable/mcp": "1.9.2",
+    "@mailgun/mcp-server": "2.5.0",
     "@mailjet/mailjet-mcp-server": "1.2.0",
-    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "jose": "^6.3.1"
   }
 }
