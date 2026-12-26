@@ -31,7 +31,7 @@
     "@checkrail-ai/manifest-schema": "*",
     "@checkrail-ai/mcp-governance": "*",
     "better-auth": "~1.7.31",
-    "dotenv": "^16.5.0",
+    "dotenv": "^18.0.10",
     "hono": "^4.13.28",
     "jose": "6.3.1",
     "nodemailer": "^10.6.6",
