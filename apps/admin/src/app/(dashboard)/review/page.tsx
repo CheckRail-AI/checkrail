@@ -7,7 +7,11 @@ import { Bot } from 'lucide-react'
 import { presetOf } from '@checkrail-ai/mcp-governance/policy'
 import type { ApiRule } from '@/components/connectors/policy-editor'
 import type { Connector, TeamRef } from '@/components/connectors/types'
+import { isNobody, reach, whoShort, whoText } from '@/components/audience-picker'
+import { goLive, type Manifest, type Rollout } from '@/components/bundles/bundle'
+import { capital } from '@/components/bundles/composer'
 import { apiFetch, ApiError } from '@/lib/api'
+import { formatApiError } from '@/lib/api-errors'
 import { useSession } from '@/lib/session'
 import { useRbacGuard } from '@/lib/use-rbac-guard'
 
@@ -18,6 +22,7 @@ interface ReviewRow {
   status: string
   severity: Severity | null
   artifactType: string
+  bundleVersionId?: string | null
   createdAt: string
   bundle: { displayName: string; slug: string } | null
   bundleVersion: { version: number; status: string } | null
@@ -50,8 +55,8 @@ const kindOf = (r: ReviewRow) =>
       ? 'Connector · AI-drafted'
       : 'Connector'
     : r.artifactType === 'bundle'
-      ? 'Bundle · CheckRail Agent'
-      : 'Skill pack · CheckRail Agent'
+      ? 'Bundle'
+      : 'Skill pack'
 const ago = (iso: string) => {
   const h = (Date.now() - new Date(iso).getTime()) / 3_600_000
   return h < 1 ? 'just now' : h < 24 ? `${Math.floor(h)} hour${Math.floor(h) === 1 ? '' : 's'} ago` : h < 48 ? 'yesterday' : `${Math.floor(h / 24)} days ago`
@@ -64,7 +69,7 @@ const ago = (iso: string) => {
  */
 export default function ReviewPage() {
   const { allowed } = useRbacGuard('security')
-  const { me } = useSession()
+  const { me, hasRole } = useSession()
   const params = useSearchParams()
   const licensed = me?.entitlements?.checkrailAgent ?? true
   const [rows, setRows] = useState<ReviewRow[] | null>(null)
@@ -72,10 +77,12 @@ export default function ReviewPage() {
   const [findings, setFindings] = useState<Finding[] | null>(null)
   const [facts, setFacts] = useState<[string, string][]>([])
   const [signInReady, setSignInReady] = useState(true)
+  /** The selected bundle and who it is for. */
+  const [bundle, setBundle] = useState<{ id: string; rollout: Rollout } | null>(null)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [decided, setDecided] = useState<Record<string, { word: string; cls: string; msg: string }>>({})
+  const [decided, setDecided] = useState<Record<string, { word: string; cls: string; msg: string; href?: string }>>({})
 
   const load = useCallback(async () => {
     const d = await apiFetch<{ reviewRequests: ReviewRow[] }>('/v1/review-requests')
@@ -91,13 +98,30 @@ export default function ReviewPage() {
 
   useEffect(() => {
     if (!sel) return
+    let stale = false
     setFindings(null)
     setFacts([])
     setNote('')
     setSignInReady(true)
+    setBundle(null)
     apiFetch<{ riskReport: { findings: Finding[] } }>(`/v1/review-requests/${sel.id}/risk-report`)
-      .then((r) => setFindings(r.riskReport.findings))
-      .catch(() => setFindings([]))
+      .then((r) => !stale && setFindings(r.riskReport.findings))
+      .catch(() => !stale && setFindings([]))
+    if (sel.bundleVersionId) {
+      apiFetch<{ bundleVersion: { bundleId: string; manifest: Manifest }; rollout: Rollout }>(`/v1/bundle-versions/${sel.bundleVersionId}`)
+        .then(({ bundleVersion, rollout }) => {
+          if (stale) return
+          const { audience, teams, memberCount } = rollout
+          const list = (xs: string[]) => xs.join(', ') || 'None'
+          setBundle({ id: bundleVersion.bundleId, rollout })
+          setFacts([
+            [rollout.live ? 'Who has it now' : 'Who gets it', isNobody(audience) ? 'Not chosen yet' : `${capital(whoText(audience, teams))} · ${reach(audience, teams, memberCount).text}`],
+            ['Skills', list((bundleVersion.manifest.spec.skillPackRefs ?? []).map((r) => `${r.skillPackId} v${r.version}`))],
+            ['Connectors', list((bundleVersion.manifest.spec.mcpServers ?? []).map((e) => ('connectorRef' in e ? e.connectorRef : `${e.id} (laptop only)`)))],
+          ])
+        })
+        .catch(() => undefined)
+    }
     if (sel.connector) {
       const slug = encodeURIComponent(sel.connector.slug)
       Promise.all([
@@ -107,6 +131,7 @@ export default function ReviewPage() {
         apiFetch<{ teams: TeamRef[]; agentClients: { label: string | null; value: string }[] }>('/v1/tool-policy/subjects'),
       ])
         .then(([c, r, t, s]) => {
+          if (stale) return
           const preset = presetOf(r.rules, c.connector.slug)
           const access = c.connector.access
           const who = access?.allMembers
@@ -127,9 +152,12 @@ export default function ReviewPage() {
         })
         .catch(() => undefined)
     }
+    return () => {
+      stale = true
+    }
   }, [sel])
 
-  async function decide(action: 'approve' | 'reject', sendBack = false) {
+  async function decide(action: 'approve' | 'reject', { sendBack = false, live = false } = {}) {
     if (!sel) return
     setBusy(true)
     setError(null)
@@ -140,11 +168,19 @@ export default function ReviewPage() {
       })
       const who = sel.submittedBy?.name?.split(' ')[0] ?? 'The submitter'
       const name = titleOf(sel)
+      const href = bundle && hasRole('editor') ? `/bundles/${bundle.id}` : undefined
+      // The approval stands even when going live is refused; the bundle page offers it again.
+      const goingLive = live && bundle ? await goLive(sel.bundleVersionId!, bundle.rollout.audience).then(() => 'live', (e) => formatApiError(e)) : null
+      if (goingLive) {
+        const msg = goingLive === 'live' ? `${name} is live for ${whoText(bundle!.rollout.audience, bundle!.rollout.teams)}.` : `${name} is approved, but not live yet: ${goingLive}`
+        setDecided({ ...decided, [sel.id]: { word: goingLive === 'live' ? 'live' : 'approved', cls: goingLive === 'live' ? 'badge b-allow' : 'badge b-key', msg, href } })
+        return
+      }
       setDecided({
         ...decided,
         [sel.id]:
           action === 'approve'
-            ? { word: sel.connector ? 'enabled' : 'approved', cls: 'badge b-allow', msg: `${name} is ${sel.connector ? 'live' : 'approved'}. ${who} sees the decision in the console.` }
+            ? { word: sel.connector ? 'enabled' : 'approved', cls: 'badge b-allow', msg: `${name} is ${sel.connector ? 'live' : 'approved'}. ${bundle ? 'An admin puts it live from the bundle page.' : `${who} sees the decision in the console.`}`, href }
             : sendBack
               ? { word: 'sent back', cls: 'badge', msg: `Sent back to ${who} with your note.` }
               : { word: 'rejected', cls: 'badge b-deny', msg: `${name} was rejected. ${who} sees why.` },
@@ -161,6 +197,8 @@ export default function ReviewPage() {
   const waiting = rows?.filter((r) => !decided[r.id]).length ?? 0
   const done = sel ? decided[sel.id] : undefined
   const submitter = sel?.submittedBy?.name?.split(' ')[0] ?? 'the submitter'
+  // Publishing and assigning stay an admin's call; an admin who reviews can make both at once.
+  const canGoLive = hasRole('admin') && bundle !== null && !isNobody(bundle.rollout.audience)
   const accessNames = facts.find(([k]) => k === 'Who')?.[1]
 
   return (
@@ -249,16 +287,15 @@ export default function ReviewPage() {
               </div>
               <div className="flex flex-col">
                 <span className="kicker pb-1.5">What would change</span>
-                {sel.connector ? (
-                  facts.map(([k, v]) => (
-                    <div key={k} className="kv">
-                      <span className="text-muted-foreground">{k}</span>
-                      <span className="text-right">{v}</span>
-                    </div>
-                  ))
-                ) : (
+                {facts.map(([k, v]) => (
+                  <div key={k} className="kv">
+                    <span className="flex-none text-muted-foreground">{k}</span>
+                    <span className="text-right">{v}</span>
+                  </div>
+                ))}
+                {sel.connector ? null : (
                   <Link href={`/review/${sel.id}`} className="py-2">
-                    Open the full review — diff, dependencies and risk signals →
+                    Open the full review: changes, dependencies and risk signals →
                   </Link>
                 )}
               </div>
@@ -268,6 +305,11 @@ export default function ReviewPage() {
               <div className="flex flex-wrap items-center gap-3 rounded-[10px] border border-border px-4 py-3.5">
                 <span className={done.cls}>{done.word}</span>
                 <span className="flex-[1_1_300px]">{done.msg}</span>
+                {done.href ? (
+                  <Link className="btn btn-sm" href={done.href}>
+                    Open the bundle
+                  </Link>
+                ) : null}
               </div>
             ) : (
               <>
@@ -281,12 +323,17 @@ export default function ReviewPage() {
                   <button type="button" className="btn btn-danger" disabled={busy || !note.trim()} onClick={() => void decide('reject')}>
                     Reject
                   </button>
-                  <button type="button" className="btn" disabled={busy || !note.trim()} onClick={() => void decide('reject', true)}>
+                  <button type="button" className="btn" disabled={busy || !note.trim()} onClick={() => void decide('reject', { sendBack: true })}>
                     Send back
                   </button>
-                  <button type="button" className="btn btn-primary" disabled={busy || !signInReady} onClick={() => void decide('approve')}>
-                    {sel.connector ? `Enable for ${accessNames?.split(' · ')[0] ?? 'members'}` : `Approve v${sel.bundleVersion?.version ?? sel.skillPackVersion?.version ?? ''}`}
+                  <button type="button" className={canGoLive ? 'btn' : 'btn btn-primary'} disabled={busy || !signInReady} onClick={() => void decide('approve')}>
+                    {sel.connector ? `Enable for ${accessNames?.split(' · ')[0] ?? 'members'}` : canGoLive ? 'Approve only' : `Approve v${sel.bundleVersion?.version ?? sel.skillPackVersion?.version ?? ''}`}
                   </button>
+                  {canGoLive ? (
+                    <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void decide('approve', { live: true })}>
+                      Approve & go live for {whoShort(bundle!.rollout.audience, bundle!.rollout.teams)}
+                    </button>
+                  ) : null}
                 </div>
                 {!signInReady && sel.connector ? (
                   <span className="text-right text-[13px] text-muted-foreground">

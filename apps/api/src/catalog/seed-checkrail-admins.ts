@@ -119,6 +119,7 @@ async function seedUnderLock(organizationId: string, founderMemberId: string): P
       slug: CHECKRAIL_ADMINS_BUNDLE,
       displayName: manifest.metadata.displayName!,
       description: manifest.metadata.description,
+      audience: { allMembers: false, teamIds: [team.id] },
       createdByMemberId: founder.id,
     },
   })

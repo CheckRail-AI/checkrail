@@ -767,6 +767,9 @@ model Bundle {
   slug               String
   displayName        String
   description        String?
+  /// { allMembers, teamIds }: who it is for, chosen while drafting (ADR-0033). Null = not chosen.
+  /// Once live, the SyncAssignments are the truth and this only remembers the last choice.
+  audience           Json?
   createdByMemberId  String
   archivedAt         DateTime?
   archivedByMemberId String?

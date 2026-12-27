@@ -103,6 +103,8 @@ export async function getActivityViews(organizationId: string, window: Analytics
 
 /** Identity changes worth reading in Activity's Audit log tab. Metadata holds no secrets (repo invariant). */
 export const AUDIT_ACTIONS = [
+  'bundle.go_live',
+  'bundle.take_offline',
   'organization.',
   'connector.',
   'tool_policy.',

@@ -4,6 +4,8 @@ import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { stringify } from 'yaml'
+import { isNobody, reach, whoShort, whoText } from '@/components/audience-picker'
+import { goLive, type Rollout } from '@/components/bundles/bundle'
 import { apiFetch, ApiError } from '@/lib/api'
 import { formatApiError } from '@/lib/api-errors'
 import { useRbacGuard } from '@/lib/use-rbac-guard'
@@ -46,7 +48,7 @@ export default function ReviewDetailPage() {
   const { id } = useParams<{ id: string }>()
   const router = useRouter()
   const { allowed } = useRbacGuard('security')
-  const { me } = useSession()
+  const { me, hasRole } = useSession()
   const memberId = me?.member?.id
   // Only asked when you submitted this yourself: may you decide it alone (ADR-0014 addendum)?
   const [soloReviewer, setSoloReviewer] = useState(false)
@@ -66,6 +68,9 @@ export default function ReviewDetailPage() {
   const [aiRisk, setAiRisk] = useState<AiRisk | null>(null)
   const [riskFrozen, setRiskFrozen] = useState(false)
   const [riskError, setRiskError] = useState<string | null>(null)
+  /** Who the bundle under review is for, and where it lives. */
+  const [bundle, setBundle] = useState<{ id: string; rollout: Rollout } | null>(null)
+  const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
@@ -118,17 +123,19 @@ export default function ReviewDetailPage() {
         if (skillPreview) setPreview(skillPreview.preview)
         if (detail) setDeps(detail)
       } else if (row.bundleVersionId) {
-        const version = await apiFetch<{ bundleVersion: { manifest: unknown } }>(
+        const version = await apiFetch<{ bundleVersion: { bundleId: string; manifest: unknown }; rollout: Rollout }>(
           `/v1/bundle-versions/${row.bundleVersionId}`,
         )
         setYaml(stringify(version.bundleVersion.manifest))
+        setBundle({ id: version.bundleVersion.bundleId, rollout: version.rollout })
       }
     }
     load().catch((e) => setError(formatApiError(e)))
   }, [allowed, id, memberId])
 
-  async function decide(action: 'approve' | 'reject') {
+  async function decide(action: 'approve' | 'reject', thenGoLive = false) {
     setError(null)
+    setBusy(true)
     try {
       const res = await apiFetch<{ selfApproved?: boolean }>(`/v1/review-requests/${id}/${action}`, {
         method: 'POST',
@@ -137,9 +144,24 @@ export default function ReviewDetailPage() {
       setMessage(
         `${action === 'approve' ? 'Approved' : 'Rejected'}${res.selfApproved ? ' — recorded as self-approved' : ''}`,
       )
-      setTimeout(() => router.push('/review'), 800)
+      if (thenGoLive && bundle) {
+        try {
+          await goLive(review!.bundleVersionId!, bundle.rollout.audience)
+        } catch (err) {
+          // The approval stands; only going live is left, and the bundle page offers it.
+          setReview({ ...review!, status: 'approved' })
+          setError(`It’s approved, but not live yet: ${formatApiError(err)}`)
+          return
+        }
+        router.push(`/bundles/${bundle.id}`)
+        return
+      }
+      const next = action === 'approve' && bundle && hasRole('admin') ? `/bundles/${bundle.id}` : '/review'
+      setTimeout(() => router.push(next), 800)
     } catch (err) {
       setError(err instanceof ApiError ? formatApiError(err) : 'Action failed')
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -150,6 +172,10 @@ export default function ReviewDetailPage() {
   const ownSubmission = review.submittedByMemberId === memberId
   const noteRequired = ownSubmission && soloReviewer
   const selfDecided = review.status !== 'pending' && review.decidedByMemberId === review.submittedByMemberId
+  const cannotDecide = busy || (ownSubmission && !soloReviewer)
+  const audience = bundle?.rollout.audience
+  // Publishing and assigning stay an admin's call; an admin who reviews can make both at once.
+  const canGoLive = hasRole('admin') && audience !== undefined && !isNobody(audience)
   // A bundle's children are the SkillPacks submitted with it; a SkillPack's are its dependencies.
   const childNoun = isSkillPack ? 'dependency version' : 'skill pack'
   const childList = dependencyReviews
@@ -184,6 +210,21 @@ export default function ReviewDetailPage() {
             </Badge>
           ) : null}
         </div>
+      ) : null}
+      {bundle && audience ? (
+        <p className="text-sm text-muted-foreground">
+          {bundle.rollout.live ? 'Replaces what these people have now: ' : 'For '}
+          <b className="font-medium text-foreground">{whoText(audience, bundle.rollout.teams)}</b>
+          {isNobody(audience) ? '. An admin chooses who gets it after approval.' : ` · ${reach(audience, bundle.rollout.teams, bundle.rollout.memberCount).text}`}
+          {hasRole('editor') ? (
+            <>
+              {' · '}
+              <Link href={`/bundles/${bundle.id}`} className="underline">
+                Open the bundle
+              </Link>
+            </>
+          ) : null}
+        </p>
       ) : null}
       {message ? <Alert>{message}</Alert> : null}
       {error ? <Alert variant="destructive">{error}</Alert> : null}
@@ -317,17 +358,23 @@ export default function ReviewDetailPage() {
                 {dependencyReviews.length === 1 ? '' : 's'}.
               </p>
             ) : null}
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
+              {canGoLive ? (
+                <Button onClick={() => void decide('approve', true)} disabled={cannotDecide || (noteRequired && !note.trim())}>
+                  Approve & go live for {whoShort(audience, bundle!.rollout.teams)}
+                </Button>
+              ) : null}
               <Button
+                variant={canGoLive ? 'outline' : 'default'}
                 onClick={() => void decide('approve')}
-                disabled={(ownSubmission && !soloReviewer) || (noteRequired && !note.trim())}
+                disabled={cannotDecide || (noteRequired && !note.trim())}
               >
-                {dependencyReviews.length > 0 ? `Approve all (${1 + dependencyReviews.length})` : 'Approve'}
+                {canGoLive ? 'Approve only' : dependencyReviews.length > 0 ? `Approve all (${1 + dependencyReviews.length})` : 'Approve'}
               </Button>
               <Button
                 variant="destructive"
                 onClick={() => void decide('reject')}
-                disabled={(ownSubmission && !soloReviewer) || !note.trim()}
+                disabled={cannotDecide || !note.trim()}
               >
                 {dependencyReviews.length > 0 ? `Reject all (${1 + dependencyReviews.length})` : 'Reject'}
               </Button>

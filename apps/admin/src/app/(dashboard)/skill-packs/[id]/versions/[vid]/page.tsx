@@ -132,11 +132,11 @@ export default function SkillPackVersionPage() {
 
   const editable = status === 'draft' || status === 'rejected'
   const statusHelp: Record<string, string> = {
-    draft: 'Import complete. Submit for security review when ready.',
+    draft: 'Add it to a bundle to get it to a team: it is reviewed and published together with the bundle. Or send it for review on its own.',
     rejected: 'Address feedback and submit again.',
     pending_security: 'Waiting for security review (Review queue → Skill packs).',
-    approved: 'Approved — an admin must publish to make this assignable.',
-    published: 'Live — devices can download when referenced in an assigned bundle.',
+    approved: 'Approved. It is published when a bundle that uses it goes live, or an admin can publish it now.',
+    published: 'Published. Laptops get it through the bundles that include it.',
   }
 
   return (
@@ -163,12 +163,21 @@ export default function SkillPackVersionPage() {
             <p className="mt-2 max-w-xl text-sm text-zinc-600">{statusHelp[status]}</p>
           ) : null}
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap justify-end gap-2">
+          {hasRole('editor') && status !== 'pending_security' && status ? (
+            <Link className="btn btn-primary" href={`/bundles/new?skill=${encodeURIComponent(packSlug)}`}>
+              Use in a new bundle
+            </Link>
+          ) : null}
           {hasRole('editor') && editable ? (
-            <Button onClick={() => void submitReview()}>Submit for review</Button>
+            <Button variant="outline" onClick={() => void submitReview()}>
+              Review on its own
+            </Button>
           ) : null}
           {hasRole('admin') && status === 'approved' ? (
-            <Button onClick={() => void publish()}>Publish</Button>
+            <Button variant="outline" onClick={() => void publish()}>
+              Publish
+            </Button>
           ) : null}
         </div>
       </div>

@@ -57,10 +57,16 @@ const stamp = (iso: string, withDate: boolean) =>
   new Date(iso).toLocaleString([], withDate ? { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 
 /** One sentence per identity change, from its action and metadata (never secrets). */
+const teams = (n: number) => `${n} team${n === 1 ? '' : 's'}`
+
 function describe(e: AuditEntry): string {
   const m = (e.metadata ?? {}) as Record<string, string | number | undefined>
   const server = (m.mcpServerId as string) ?? e.targetId
   switch (e.action) {
+    case 'bundle.go_live':
+      return `Put ${m.bundle} v${m.version} live for ${m.allMembers ? 'all members' : teams((m.teamIds as unknown as string[])?.length ?? 0)}`
+    case 'bundle.take_offline':
+      return `Took ${m.bundle} offline`
     case 'connector.create':
       return `Drafted connector ${e.targetId}`
     case 'connector.enable':

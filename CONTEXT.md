@@ -163,6 +163,14 @@ _Avoid_: Usage (former page name), Analytics, Audit log
 Organization setting determining how a **Device**'s MCP traffic is routed: `cloud_gateway` (default) or `local_proxy`. The **Org endpoint** has no Device and always runs in the cloud gateway.
 _Avoid_: Telemetry mode
 
+**Audience**:
+Who a **Bundle** is for: all **Members**, or chosen **Teams**. Picked while the Bundle is put together, so the reviewer sees it. It is a plan until the Bundle goes live; from then on its **SyncAssignments** say who has it ([ADR-0033](./docs/adr/0033-one-flow-for-bundles.md)).
+_Avoid_: Target (a **Client Target** is an app)
+
+**Go live**:
+An admin's one action that publishes an approved **BundleVersion** and gives it to its **Audience**, replacing whatever version of that Bundle they had. Also how a Bundle goes back to an older version or changes who has it. The opposite is **take offline**.
+_Avoid_: Publish, Assign (its two halves; on their own they leave a Bundle nobody gets)
+
 **Security review queue**:
 Workflow requiring a Security-role approval before a BundleVersion or SkillPackVersion becomes Published.
 _Avoid_: Approval workflow (too generic)
@@ -180,7 +188,7 @@ _Avoid_: Soft delete (implementation detail), Delete (implies hard removal)
 - A **Member** has many **Devices**
 - A **SkillPack** has many **SkillPackVersions**; Published versions are referenced by **Bundles** via `skillPackRefs`
 - **SyncAssignments** link Published **BundleVersions** to **Teams**, `all_members`, or manual cohorts
-- A **Bundle** may be **Archived** only when no published **BundleVersion** has active **SyncAssignments**; list and detail pages show assignment targets via a count with popover drill-down
+- A **Bundle** may be **Archived** only when no published **BundleVersion** has active **SyncAssignments**; the UI calls this taking it offline first
 - A **SkillPack** may be **Archived** only when no published **BundleVersion** references it in `skillPackRefs`; list and detail pages show referencing bundles via a count with popover drill-down
 - **Teams** have many **Members** via **TeamMember**
 - A **Device** reports **DeviceInventorySnapshots** and **InvocationEvents** for its **Managed configuration**

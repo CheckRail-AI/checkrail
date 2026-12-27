@@ -1,7 +1,8 @@
 import { ApiError } from './api'
 
 interface ApiIssue {
-  path?: (string | number)[]
+  /** Request bodies: a key path. Manifests: a pointer string, whose message already names the entry. */
+  path?: (string | number)[] | string
   message?: string
 }
 
@@ -12,6 +13,8 @@ const ERROR_LABELS: Record<string, string> = {
   registry_resolve_failed: 'Could not resolve registry coordinate',
   registry_unavailable: 'Skills registry unavailable',
   registry_coord_invalid: 'Invalid registry coordinate',
+  invalid_manifest: 'This bundle is not ready',
+  audience_required: 'Nobody chosen',
   slug_taken: 'That slug is already in use',
 }
 
@@ -25,6 +28,7 @@ export function formatApiError(err: unknown): string {
   if (body?.issues && Array.isArray(body.issues)) {
     return (body.issues as ApiIssue[])
       .map((issue) => {
+        if (typeof issue.path === 'string') return issue.message ?? 'invalid'
         const field = issue.path?.length ? String(issue.path.join('.')) : 'field'
         const label = field === 'slug' ? 'Slug' : field
         return `${label}: ${issue.message ?? 'invalid'}`

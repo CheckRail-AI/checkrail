@@ -88,6 +88,8 @@ Same queue as MCP bundles, separate item type:
 
 Reject → version stays draft; approve → eligible to publish.
 
+A skill rarely needs its own review. Added to a Bundle, straight from the Marketplace or from Skill packs, a draft version is reviewed with that Bundle and published when the Bundle goes live ([ADR-0033](../adr/0033-one-flow-for-bundles.md)).
+
 ---
 
 ## Bundle composition

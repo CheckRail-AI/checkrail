@@ -37,7 +37,7 @@ export function ArchiveBlockersList({
 
   const title =
     kind === 'bundle'
-      ? "Can't archive yet — remove these assignments first:"
+      ? "Can't archive yet. Take it offline first; these still get it:"
       : "Can't archive yet — remove this skill pack from these published bundles first:"
 
   return (

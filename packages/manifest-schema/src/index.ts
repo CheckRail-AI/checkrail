@@ -202,6 +202,8 @@ export interface ValidationIssue {
   /** JSON pointer-ish path into the manifest, e.g. /spec/mcpServers/0/url */
   path: string;
   message: string;
+  /** `skill_pack_dependency_missing` only: the skill name to add. */
+  dependency?: string;
 }
 
 export interface ValidationResult {
@@ -604,6 +606,7 @@ export async function validateBundle(
         issues.push({
           code: "skill_pack_dependency_missing",
           path: `/spec/skillPackRefs/${i}`,
+          dependency: dep,
           message: `SkillPack "${ref.skillPackId}" version ${ref.version} invokes skill "${dep}", which no skillPackRef in this Bundle provides — add a ref to the "${dep}" SkillPack`,
         });
       }

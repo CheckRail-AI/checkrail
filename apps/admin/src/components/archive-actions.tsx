@@ -93,7 +93,7 @@ export function ArchiveActions({
       title: `Archive ${displayName}?`,
       description:
         kind === 'bundle'
-          ? 'Hidden from catalog. Devices keep current config until assignments are removed.'
+          ? 'It moves to “Show archived” on the Bundles page. You can restore it any time.'
           : 'Hidden from catalog and cannot be added to new bundles.',
       action: 'Archive',
     },

@@ -89,7 +89,7 @@ Seed is idempotent. Re-run anytime: `./scripts/seed-local-dev.sh` or `npm run se
 | Role                   | Email                 | Password           | Use                                   |
 | ---------------------- | --------------------- | ------------------ | ------------------------------------- |
 | **Employee** (desktop) | `employee@acme.local` | `Sup3rSecret!Pass` | PKCE login in desktop agent           |
-| **Admin**              | `admin@acme.local`    | same               | Admin UI, bundle publish, assignments |
+| **Admin**              | `admin@acme.local`    | same               | Admin UI, putting bundles live        |
 | **Security reviewer**  | `security@acme.local` | same               | Approve review requests               |
 | **Platform operator**  | `operator@platform.local` | same           | Vendor console: **Operator → Organizations** (`/operator/*`) |
 
@@ -100,7 +100,7 @@ Seed is idempotent. Re-run anytime: `./scripts/seed-local-dev.sh` or `npm run se
 | Admin UI                          | `http://localhost:3000`                      |
 | Organization slug (desktop login) | `acme-dev`                                   |
 | Published bundle                  | `eng-baseline` → Cursor MCP `github` (stdio) |
-| Assignment                        | `all_members`                                |
+| Who has it                        | `all_members`                                |
 | Demo SkillPack                    | `demo-pack` (if `seed:skill-pack` succeeded) |
 
 
@@ -195,6 +195,17 @@ As `admin@acme.local`: on **Get started**, skip **Tell your team** (the total dr
 **Hide guide** and the × on the welcome, reload (both stay hidden), then bring them back from **Customize**. Skips are the
 org's; hiding is per Member, so another admin still sees the guide. The SSO step also ticks for a Google sign-in managed by the
 Google Workspace of a verified company domain; that needs a real Google client, so `apps/api/test/signup.test.ts` covers it with a stored ID token.
+
+### Bundles, by hand
+
+The whole flow, with the seed users ([ADR-0033](./docs/adr/0033-one-flow-for-bundles.md)). `apps/admin/e2e/bundle-lifecycle.spec.ts` covers steps 1–3 and 6.
+
+1. As `employee@acme.local` (editor): **Bundles → New bundle**. Name it, pick a skill and a connector from the Marketplace, **Continue**, choose **Engineering**, **Continue**, **Send for review**. Continue stays off until something is picked and somebody is chosen. A Marketplace connector shows a notice that it must be enabled before the bundle can go live.
+2. As `security@acme.local`: **Review** shows who gets it, and offers **Approve** but no way to put it live.
+3. As `admin@acme.local`: **Bundles** shows **Go live** on that row. The dialog has Engineering ticked already; one click publishes and assigns. An admin reviewing it can use **Approve & go live** instead.
+4. **Change what’s in it** starts v2 from what people have now; they keep v1 until v2 goes live. **Go back to v1** puts the older version back.
+5. **Change** next to *Who has it* names whoever would lose the bundle before you save.
+6. **Take offline** removes it from everyone and remembers who had it.
 
 ### Smoke scripts (integration, no GUI)
 

@@ -116,7 +116,7 @@ Add this to `~/.gemini/settings.json`, then run `/mcp auth checkrail` in the CLI
 
 ## Or: get it on every admin's laptop
 
-Each organization starts with a **CheckRail Admins** bundle. It contains this MCP server and the `authoring-checkrail-bundles` skill, and it is already approved. Publish it and assign it to the **CheckRail Admins** team, from Bundles. The desktop agent then installs it into every supported tool for everyone on that team, and each person signs in once.
+Each organization starts with a **CheckRail Admins** bundle. It contains this MCP server and the `authoring-checkrail-bundles` skill, and it is already approved. Put it live from **Bundles** → **Go live**: the **CheckRail Admins** team is already chosen. The desktop agent then installs it into every supported tool for everyone on that team, and each person signs in once.
 
 ## What the permissions mean
 

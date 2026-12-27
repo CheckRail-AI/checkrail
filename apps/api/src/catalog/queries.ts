@@ -33,8 +33,12 @@ export async function listBundles(organizationId: string, includeArchived = fals
     },
     orderBy: { createdAt: 'desc' },
   })
+  const teamNames = new Map(
+    (await prisma.team.findMany({ where: { organizationId }, select: { id: true, name: true } })).map((t) => [t.id, t.name]),
+  )
   return {
     bundles: rows.map((b) => {
+      const plan = b.audience as { allMembers?: boolean; teamIds?: string[] } | null
       const latest = b.versions[0] ?? null
       const latestPublished = b.versions.find((v) => v.status === 'published') ?? null
       const spec = (latest?.manifest as { spec?: { mcpServers?: unknown[]; skillPackRefs?: unknown[] } })
@@ -50,6 +54,10 @@ export async function listBundles(organizationId: string, includeArchived = fals
         assignmentCount: count,
         assignmentLabel: formatAssignmentCount(count, items),
         assignments: items,
+        /** Who it is meant for (ADR-0033); `assignments` says who has it. */
+        plannedFor: plan?.allMembers
+          ? ['All members']
+          : (plan?.teamIds ?? []).flatMap((id) => teamNames.get(id) ?? []),
         latestVersion: latest
           ? {
               id: latest.id,
@@ -163,7 +171,7 @@ export async function listSyncAssignments(organizationId: string) {
   const versionIds = [...new Set(rows.map((r) => r.bundleVersionId))]
   const versions = await prisma.bundleVersion.findMany({
     where: { id: { in: versionIds }, organizationId: organizationId },
-    include: { bundle: { select: { slug: true, displayName: true } } },
+    include: { bundle: { select: { id: true, slug: true, displayName: true } } },
   })
   const versionById = new Map(versions.map((v) => [v.id, v]))
   const teamIds = [...new Set(rows.map((r) => r.targetId).filter(Boolean) as string[])]
@@ -183,6 +191,7 @@ export async function listSyncAssignments(organizationId: string) {
         ...row,
         bundle: version
           ? {
+              id: version.bundle.id,
               slug: version.bundle.slug,
               displayName: version.bundle.displayName,
               version: version.version,
