@@ -42,7 +42,7 @@ When an admin turns on **Serve SkillPacks to connected AI tools** (Settings → 
 
 ChatGPT's support is partial. Support changes quickly: MCP keeps the [current list](https://modelcontextprotocol.io/extensions/client-matrix). Every AI tool sees the two tools, including those that load skills themselves.
 
-To check a connection by hand, open [MCP Inspector](https://github.com/modelcontextprotocol/inspector) (`npx @modelcontextprotocol/inspector`), choose **Streamable HTTP**, enter the Org endpoint URL and sign in. Skills appear under **Resources** as `skill://packs/…/SKILL.md`, and `list_skills` and `read_skill` under **Tools**. Single-server URLs (`/mcp/<serverId>`) serve no skills.
+To check a connection by hand, open [MCP Inspector](https://github.com/modelcontextprotocol/inspector) (`npx @modelcontextprotocol/inspector`), choose **Streamable HTTP**, enter the Org endpoint URL and connect. An admin approves **MCP Inspector** on the **AI tools** page the first time. The **Skills** tab then lists each SkillPack as `skill://packs/…/SKILL.md`, and `list_skills` and `read_skill` are under **Tools**. Single-server URLs (`/mcp/<serverId>`) serve no skills.
 
 Only remote servers are served. Servers that run on a laptop (stdio) or use credentials from its keychain need the desktop agent; the AI tool is told which ones are missing. The aggregated list is capped at 100 tools. Each call shows up in **Activity** with the member and the AI tool, and an admin revokes a connection on the **AI tools** page. Deactivating a member stops every connection on its next call.
 
