@@ -52,8 +52,18 @@ export async function skillManifestFor(version: { id: string; blobKey: string; s
   }
 }
 
-/** Manifests for versions published before ADR-0032, or whose computation failed. Safe to run again. */
-export async function backfillSkillManifests(organizationId: string): Promise<number> {
+const backfills = new Map<string, Promise<number>>()
+
+/** Manifests for versions published before ADR-0032, or whose computation failed. Safe to run again: a call while one runs joins it. */
+export function backfillSkillManifests(organizationId: string): Promise<number> {
+  const running = backfills.get(organizationId)
+  if (running) return running
+  const run = runBackfill(organizationId).finally(() => backfills.delete(organizationId))
+  backfills.set(organizationId, run)
+  return run
+}
+
+async function runBackfill(organizationId: string): Promise<number> {
   const missing = await prisma.skillPackVersion.findMany({
     where: { skillPack: { organizationId }, status: 'published', skillManifest: { equals: Prisma.DbNull } },
     select: { id: true, blobKey: true, skillPack: { select: { slug: true } } },

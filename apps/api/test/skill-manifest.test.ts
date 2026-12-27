@@ -289,7 +289,9 @@ describe('GET /v1/skill-pack-versions/:id/file (HTTP + Postgres)', () => {
     const before = await manifestOf(assigned.id)
     await prismaBase.$executeRaw`UPDATE "skillPackVersion" SET "skillManifest" = NULL WHERE id = ${assigned.id}`
     assert.equal((await get(assigned.id, 'SKILL.md')).status, 404, 'not served until computed')
-    assert.equal(await backfillSkillManifests(organizationId), 1)
+    const first = backfillSkillManifests(organizationId)
+    assert.equal(backfillSkillManifests(organizationId), first, 'a second call joins the running one')
+    assert.equal(await first, 1)
     assert.deepEqual(await manifestOf(assigned.id), before)
     assert.equal(await backfillSkillManifests(organizationId), 0)
   })

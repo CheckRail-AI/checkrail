@@ -86,8 +86,11 @@ export function apiFileReader(authorization: string): OrgSkillsContext['fetchFil
       headers: { authorization },
       signal: AbortSignal.timeout(FILE_TIMEOUT_MS),
     })
-    if (response.status === 404) return null
-    if (!response.ok) throw new Error(`skill file: API answered ${response.status}`)
+    if (!response.ok) {
+      await response.body?.cancel()
+      if (response.status === 404) return null
+      throw new Error(`skill file: API answered ${response.status}`)
+    }
     return new Uint8Array(await response.arrayBuffer())
   }
 }
