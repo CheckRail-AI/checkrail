@@ -10,7 +10,8 @@ import {
 
 const adapter = new PrismaPg({ connectionString: env.databaseUrl })
 
-const base = new PrismaClient({ adapter })
+// Up to 512 file digests per version, wanted by few reads: those ask with `omit: { skillManifest: false }` or `select`.
+const base = new PrismaClient({ adapter, omit: { skillPackVersion: { skillManifest: true } } }) as unknown as PrismaClient
 
 function memberWhereFromUpdateMany(where: { id?: string; organizationId?: string }) {
   return {

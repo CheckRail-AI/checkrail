@@ -99,6 +99,10 @@ _Avoid_: Skill (too vague), Skill bundle (conflicts with Bundle)
 An immutable snapshot of a SkillPack: archived folder tree in blob storage, content hash, and review status. Published versions are referenced by Bundles.
 _Avoid_: Skill release, Skill file
 
+**Skills over MCP**:
+Serving a **Member**'s assigned, published **SkillPackVersions** from the **Org endpoint** through MCP's Skills extension (`io.modelcontextprotocol/skills`), with nothing installed on a **Device**. An admin turns it on per **Organization**; it is off by default ([ADR-0032](./docs/adr/0032-skills-over-mcp-on-the-org-endpoint.md)). The UI calls it "Serve SkillPacks to connected AI tools".
+_Avoid_: Skill sync (that is Device delivery), Remote skills
+
 **SkillPackSource**:
 How a SkillPackVersion was ingested: `upload` (zip/folder), `git` (URL + ref), or `skills_registry` (coordinates resolvable via the `npx skills` ecosystem).
 _Avoid_: Import type

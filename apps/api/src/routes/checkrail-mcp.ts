@@ -126,6 +126,21 @@ export async function authenticateAgent(authorization: string | undefined): Prom
   return principal
 }
 
+/**
+ * The same check for SkillPack files (ADR-0032), which only the aggregated Org endpoint serves: a token
+ * for `/v1/mcp` or for one server's route is refused. Member API keys work on the aggregated endpoint.
+ */
+export async function authenticateOrgEndpointMember(authorization: string | undefined): Promise<McpPrincipal | null> {
+  const token = authorization?.match(/^Bearer\s+(.+)$/i)?.[1]
+  if (!token) return null
+  if (!isMemberApiKey(token)) {
+    const audience = orgEndpointAudience(token)
+    const parsed = audience && resolveMcpResource(audience, env.betterAuthUrl, env.gatewayUrl)
+    if (!parsed || parsed.kind !== 'gateway' || parsed.serverId !== null) return null
+  }
+  return authenticateAgent(authorization)
+}
+
 async function authenticateOAuthAgent(token: string): Promise<McpPrincipal | null> {
   const orgAudience = orgEndpointAudience(token)
   const claims = await verifyMcpAccessToken(token, await getMcpSigningKey(), {
