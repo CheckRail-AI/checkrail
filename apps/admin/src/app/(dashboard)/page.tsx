@@ -144,7 +144,7 @@ export default function HomePage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-col gap-1">
           <h1 className="m-0 text-[28px] leading-9 font-semibold">Home</h1>
-          <p className="m-0 text-muted-foreground">What can reach what at {org}, right now.</p>
+          <p className="m-0 text-muted-foreground">What can reach what at {org}, right now. (Preview test)</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <span className="badge h-10 rounded-lg px-3.5">Last 24 hours</span>
