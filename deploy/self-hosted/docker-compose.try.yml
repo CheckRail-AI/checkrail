@@ -36,7 +36,7 @@ services:
       NEXT_PUBLIC_API_URL: http://localhost:3001
 
   mailpit:
-    image: axllent/mailpit:v1.31.4
+    image: axllent/mailpit:v1.35.1
     restart: unless-stopped
     ports:
       - '127.0.0.1:${MAILPIT_PORT:-8025}:8025'
