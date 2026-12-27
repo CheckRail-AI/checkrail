@@ -55,7 +55,7 @@ jobs:
 
       # Exact commit. .github/dependabot.yml bumps the SHA and tag comment.
       - if: steps.check.outputs.enabled == 'true'
-        uses: antongulin/robin@a31f9735129fc4945d216aa6dd6b68a98209820a # v2.13.5
+        uses: antongulin/robin@bf41eed1459712eed43e5dfe4365c8052c3b3cce # v2.14.0
         with:
           # Same as the default, but its presence also makes `npx robin-review`
           # leave this file alone instead of rewriting it back to @main.
