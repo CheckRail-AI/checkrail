@@ -14,8 +14,10 @@ export type SkillManifest = { skill: Skill } | { unavailable: string }
 /** Every skill lives at `skill://packs/{slug}/{name}/`; the version stays out of the address. */
 const skillPath = (slug: string, name: string) => `packs/${slug}/${name}`
 
-/** Postgres jsonb refuses NUL and lone surrogates, which a quoted YAML escape can produce. */
-const UNSTORABLE = /\\u(?:0000|d[89a-f][0-9a-f]{2})/i
+/** Postgres jsonb refuses NUL and lone surrogates, which a quoted YAML escape can produce. An escaped backslash before `u` is ordinary text. */
+const UNSTORABLE = /(?<!\\)(?:\\\\)*\\u(?:0000|d[89a-f][0-9a-f]{2})/i
+const storable = (manifest: SkillManifest): SkillManifest =>
+  UNSTORABLE.test(JSON.stringify(manifest)) ? { unavailable: 'SKILL.md frontmatter has characters that cannot be stored.' } : manifest
 
 /** Digest every file of an archive, or say why the pack cannot be served. Throws only when the archive is unreadable. */
 export async function buildSkillManifest(archive: Buffer, slug: string): Promise<SkillManifest> {
@@ -32,11 +34,11 @@ export async function buildSkillManifest(archive: Buffer, slug: string): Promise
   const { name } = parseFrontmatter(files.get(SKILL_MD)?.toString('utf8') ?? '')
   try {
     const skill = await skillEntry(skillPath(slug, typeof name === 'string' && name ? name : 'unnamed'), Object.fromEntries(files))
-    if (UNSTORABLE.test(JSON.stringify(skill))) return { unavailable: 'SKILL.md frontmatter has characters that cannot be stored.' }
-    return { skill }
+    return storable({ skill })
   } catch (error) {
     const reasons = SkillCatalogError.isInstance(error) ? error.problems.map((p) => p.message) : [error instanceof Error ? error.message : 'unreadable skill']
-    return { unavailable: reasons.join('; ') }
+    // A reason can quote the frontmatter, so it needs the same check.
+    return storable({ unavailable: `${reasons.join('; ').replace(/\.$/, '')}.` })
   }
 }
 

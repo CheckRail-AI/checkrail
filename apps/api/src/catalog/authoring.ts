@@ -300,7 +300,7 @@ export async function publishSkillPackVersion(actor: Actor, versionId: string) {
       status: 'published',
       publishedAt: new Date(),
       blobKey: publishedKey,
-      skillManifest: await skillManifestFor(version),
+      skillManifest: await skillManifestFor({ ...version, blobKey: publishedKey }),
     },
   })
   await actorAudit(actor, {
