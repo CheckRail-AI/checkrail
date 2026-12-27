@@ -311,13 +311,14 @@ deviceOauth.post('/oauth/token', rateLimit({ windowMs: 60_000, max: 20 }), async
     }
 
     // Every refusal kills the whole chain: a rotated token replayed is assumed theft. Deactivation revokes
-    // the tokens too, so the reason is read from the member and device: the desktop agent tears down on
+    // the tokens too, so the reason comes from the member and device: CheckRail Agent tears down on
     // access_revoked, but only signs out on invalid_grant.
-    const refuse = async () => {
+    const refuse = async (revoked: boolean) => {
       await revokeFamily()
-      return (await accessRevoked()) ? c.json({ error: 'access_revoked' }, 403) : c.json({ error: 'invalid_grant' }, 400)
+      return revoked ? c.json({ error: 'access_revoked' }, 403) : c.json({ error: 'invalid_grant' }, 400)
     }
-    if (row.revokedAt || (await accessRevoked())) return refuse()
+    const revoked = await accessRevoked()
+    if (row.revokedAt || revoked) return refuse(revoked)
 
     // Atomically revoke the presented token and mint its successor in one transaction.
     // A concurrent replay blocks on the row lock, sees count === 0 after commit, and revokes the family.
@@ -337,7 +338,8 @@ deviceOauth.post('/oauth/token', rateLimit({ windowMs: 60_000, max: 20 }), async
         tx,
       )
     })
-    if (!pair) return refuse()
+    // Read again: the member may have been deactivated since the check above.
+    if (!pair) return refuse(await accessRevoked())
     return c.json(pair)
   }
 

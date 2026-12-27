@@ -650,7 +650,7 @@ describe('MR-7 HTTP + Postgres hardening (OAuth, CSRF, body-limit, four-eyes, RB
     assert.deepEqual(await refresh(replayed), invalidGrant)
     assert.equal(await liveTokens(), 0)
 
-    // Offboarded through the route, which revokes the token itself: the agent still learns why.
+    // Offboarded through the route, which revokes the token itself: CheckRail Agent still learns why.
     const current = await seedToken(`ref-current-${run}`)
     await setActive(false)
     assert.equal(await liveTokens(), 0)
