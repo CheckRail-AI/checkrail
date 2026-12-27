@@ -30,7 +30,7 @@ sequenceDiagram
 
   Admin->>Web: Create org / become owner
   Admin->>Web: Configure SSO
-  Admin->>Web: Publish bundles + assign to teams
+  Admin->>Web: Build bundles, choose teams, go live
   Emp->>App: Install desktop app
   Emp->>App: Sign in with Acme Corp
   App->>Auth: Open browser PKCE login
@@ -60,8 +60,8 @@ sequenceDiagram
    - Register SAML/OIDC provider linked to `organizationId`
    - Domain `acme.com` → auto-join Organization on first SSO login (`organizationProvisioning`)
 4. **SCIM is not implemented**. Deprovision today means deactivating the Member (`member.active = false`), by hand or via the API.
-5. Admin publishes **Bundles** through security review (existing workflow).
-6. Admin creates **SyncAssignments**: Published `BundleVersion` → `Team` (or `all_members`).
+5. An editor builds a **Bundle** in Admin → Bundles → New bundle: picks skills and connectors, chooses which **Teams** get it, and sends it for security review.
+6. Once it is approved, an admin clicks **Go live**, which publishes it and creates its **SyncAssignments** in one step ([ADR-0032](../adr/0032-one-flow-for-bundles.md)).
 
 ---
 
@@ -176,8 +176,8 @@ Employee does **not** pick bundles — assignment is entirely admin-driven by Te
 |---|------|-------|
 | 1 | Create Organization + SSO in admin | IT |
 | 2 | Test SSO with 2 users | IT |
-| 3 | Publish SkillPack(s) + baseline Bundle (GitHub MCP + skillPackRefs) | Security |
-| 4 | Assign bundle to `all_members` or largest Team | IT |
+| 3 | Build a baseline Bundle (GitHub connector + skills) for all members or the largest Team, and review it | Security |
+| 4 | Put it live | IT |
 | 5 | Distribute desktop installer (MDM or internal wiki) | IT |
 | 6 | Communicate: agent manages AI tooling on company laptops | IT |
 | 7 | Monitor admin **Devices** dashboard for adoption % | IT |

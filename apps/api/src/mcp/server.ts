@@ -256,7 +256,7 @@ export const TOOLS: ToolDef[] = [
     }),
     outputSchema: z.looseObject({
       valid: z.boolean(),
-      issues: z.array(z.object({ code: z.string(), path: z.string(), message: z.string() })),
+      issues: z.array(z.object({ code: z.string(), path: z.string(), message: z.string(), dependency: z.string().optional() })),
     }),
     handler: async ({ manifest }: { manifest: unknown }, p) => {
       const { valid, issues } = await validateDraftManifest(p.organizationId, manifest)

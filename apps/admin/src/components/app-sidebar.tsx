@@ -9,7 +9,6 @@ import {
   Building2,
   ChevronsUpDown,
   CircleCheck,
-  ClipboardList,
   Cookie,
   House,
   Inbox,
@@ -78,9 +77,8 @@ const identity: NavItem[] = [
 
 const checkrailAgent: NavItem[] = [
   { href: '/devices', label: 'Devices', icon: Monitor, role: 'admin' },
-  { href: '/bundles', label: 'Bundles', icon: Package, role: 'editor' },
+  { href: '/bundles', label: 'Bundles', icon: Package, role: 'editor', match: (p) => p.startsWith('/bundles') || p.startsWith('/assignments') },
   { href: '/skill-packs', label: 'Skill packs', icon: Sparkles, role: 'editor' },
-  { href: '/assignments', label: 'Assignments', icon: ClipboardList, role: 'admin' },
 ]
 
 function isActive(pathname: string, item: NavItem) {

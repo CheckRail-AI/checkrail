@@ -4,14 +4,25 @@ import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { BadgeCheck, Plus, Search, Sparkles } from 'lucide-react'
+import { openDraft } from '@/components/bundles/bundle'
 import { ConnectorStatusBadge } from '@/components/connectors/status'
 import { SIGN_IN, type CatalogConnector, type CatalogSkill, type Connector } from '@/components/connectors/types'
 import { VendorLogo } from '@/components/connectors/vendor-logo'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { apiFetch, ApiError } from '@/lib/api'
 import { useSession } from '@/lib/session'
 
 type Tab = 'connectors' | 'skills'
 type Catalog = { categories: string[]; connectors: CatalogConnector[]; skills: CatalogSkill[] }
+type BundleRow = { id: string; displayName: string; latestVersion: { status: string } | null }
 type PackRow = { id: string; slug: string; latestVersion: { id: string; status: string } | null }
 
 const PACK_STATUS: Record<string, [string, string]> = {
@@ -27,12 +38,13 @@ const PACK_STATUS: Record<string, [string, string]> = {
  * Adding one creates a draft that still goes to review. Starter kits join in phase 3.
  */
 export default function MarketplacePage() {
-  const { hasRole, loading } = useSession()
+  const { hasRole, loading, me } = useSession()
   const router = useRouter()
   const params = useSearchParams()
   const [catalog, setCatalog] = useState<Catalog | null>(null)
   const [added, setAdded] = useState<Map<string, Connector>>(new Map())
   const [packs, setPacks] = useState<Map<string, PackRow>>(new Map())
+  const [bundles, setBundles] = useState<BundleRow[]>([])
   const [error, setError] = useState<string | null>(null)
   // The URL is the source of truth, so links to ?tab=skills and back/forward switch tabs.
   const tab: Tab = params.get('tab') === 'skills' ? 'skills' : 'connectors'
@@ -41,6 +53,8 @@ export default function MarketplacePage() {
   const [adding, setAdding] = useState<string | null>(null)
   const allowed = hasRole('editor') || hasRole('security')
   const isEditor = hasRole('editor')
+  // Bundles belong to CheckRail Agent; without it, connectors are all there is to add.
+  const canBundle = isEditor && (me?.entitlements?.checkrailAgent ?? true)
 
   useEffect(() => {
     if (loading) return
@@ -53,14 +67,16 @@ export default function MarketplacePage() {
       apiFetch<{ connectors: Connector[] }>('/v1/connectors'),
       // Skill packs are editor-only; a security reviewer browses without per-org state.
       isEditor ? apiFetch<{ skillPacks: PackRow[] }>('/v1/skill-packs') : Promise.resolve({ skillPacks: [] as PackRow[] }),
+      canBundle ? apiFetch<{ bundles: BundleRow[] }>('/v1/bundles') : Promise.resolve({ bundles: [] as BundleRow[] }),
     ])
-      .then(([m, c, s]) => {
+      .then(([m, c, s, b]) => {
+        setBundles(b.bundles)
         setCatalog(m)
         setAdded(new Map(c.connectors.map((x) => [x.slug, x])))
         setPacks(new Map(s.skillPacks.map((p) => [p.slug, p])))
       })
       .catch((e) => setError(e instanceof Error ? e.message : 'Could not load the marketplace'))
-  }, [allowed, isEditor, loading, router])
+  }, [allowed, isEditor, canBundle, loading, router])
 
   async function addSkill(slug: string) {
     setAdding(slug)
@@ -74,6 +90,20 @@ export default function MarketplacePage() {
     } catch (e) {
       const body = e instanceof ApiError ? (e.body as { detail?: string } | undefined) : undefined
       setError(body?.detail ?? (e instanceof Error ? e.message : 'Could not add the skill'))
+      setAdding(null)
+    }
+  }
+
+  /** Opens the bundle's draft with the skill already in it. */
+  async function addToBundle(bundleId: string, slug: string) {
+    setAdding(slug)
+    setError(null)
+    try {
+      const href = await openDraft(bundleId)
+      if (!href) throw new Error('That bundle is in review. Change it once the review is done.')
+      router.push(`${href}?skill=${encodeURIComponent(slug)}`)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not open the bundle')
       setAdding(null)
     }
   }
@@ -178,23 +208,40 @@ export default function MarketplacePage() {
                         <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                           By {s.publisher}
                           <span className="badge">{s.license}</span>
+                          {status ? <span className={status[1]}>{status[0]}</span> : null}
                           {uses.length ? <span>Uses {uses.join(', ')}</span> : null}
                         </span>
                       </span>
                       <span className="absolute top-3.5 right-3.5">
-                        {status ? (
-                          <span className={status[1]}>{status[0]}</span>
-                        ) : isEditor ? (
-                          <button
-                            type="button"
-                            className="logo logo-sm cursor-pointer bg-card hover:border-allowed-line disabled:cursor-wait disabled:opacity-50"
-                            aria-label={`Add ${s.slug}`}
-                            title={`Add ${s.slug} as a draft Skill pack`}
-                            disabled={adding !== null}
-                            onClick={() => addSkill(s.slug)}
-                          >
-                            <Plus className={adding === s.slug ? 'size-4 animate-pulse' : 'size-4'} aria-hidden />
-                          </button>
+                        {canBundle || (isEditor && !mine) ? (
+                          <DropdownMenu>
+                            <DropdownMenuTrigger
+                              className="logo logo-sm cursor-pointer bg-card hover:border-allowed-line disabled:cursor-wait disabled:opacity-50"
+                              aria-label={`Add ${s.slug}`}
+                              disabled={adding !== null}
+                            >
+                              <Plus className={adding === s.slug ? 'size-4 animate-pulse' : 'size-4'} aria-hidden />
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-64">
+                              {canBundle ? (
+                                <DropdownMenuGroup>
+                                  <DropdownMenuLabel>Add to a bundle</DropdownMenuLabel>
+                                  <DropdownMenuItem render={<Link href={`/bundles/new?skill=${encodeURIComponent(s.slug)}`} />}>New bundle with this skill</DropdownMenuItem>
+                                  {bundles.map((b) => {
+                                    const inReview = b.latestVersion?.status === 'pending_security'
+                                    return (
+                                      <DropdownMenuItem key={b.id} disabled={inReview} onClick={() => void addToBundle(b.id, s.slug)}>
+                                        <span className="min-w-0 flex-1 truncate">{b.displayName}</span>
+                                        {inReview ? <span className="text-xs text-muted-foreground">in review</span> : null}
+                                      </DropdownMenuItem>
+                                    )
+                                  })}
+                                </DropdownMenuGroup>
+                              ) : null}
+                              {canBundle && !mine ? <DropdownMenuSeparator /> : null}
+                              {mine ? null : <DropdownMenuItem onClick={() => void addSkill(s.slug)}>Only add it to Skill packs</DropdownMenuItem>}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
                         ) : null}
                       </span>
                     </div>
@@ -209,12 +256,19 @@ export default function MarketplacePage() {
           <h1 className="m-0 text-[28px] leading-9 font-semibold">Marketplace</h1>
           <p className="m-0 text-muted-foreground">
             Connectors with the server URL and sign-in filled in, and skills pinned to a reviewed version. Everything you add
-            starts as a draft and goes to your review queue first.
+            is reviewed before anyone gets it. To give a team several at once, build a bundle.
           </p>
         </div>
-        <Link className="btn" href="/connectors/new?template=custom">
-          Paste a server URL
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link className="btn" href="/connectors/new?template=custom">
+            Paste a server URL
+          </Link>
+          {canBundle ? (
+            <Link className="btn btn-primary" href="/bundles/new">
+              Build a bundle
+            </Link>
+          ) : null}
+        </div>
       </div>
 
       <div className="relative max-w-[640px]">

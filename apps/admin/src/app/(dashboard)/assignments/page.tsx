@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { apiFetch } from '@/lib/api'
 import { useRbacGuard } from '@/lib/use-rbac-guard'
@@ -13,7 +14,7 @@ interface SyncAssignmentRow {
   targetType: 'team' | 'all_members' | 'manual_cohort'
   targetId: string | null
   priority: number
-  bundle: { slug: string; displayName: string; version: number; status: string } | null
+  bundle: { id?: string; slug: string; displayName: string; version: number; status: string } | null
   team: { id: string; name: string } | null
 }
 
@@ -37,7 +38,7 @@ export default function AssignmentsPage() {
     setError(null)
     try {
       await apiFetch(`/v1/sync-assignments/${id}`, { method: 'DELETE' })
-      setMessage('Assignment removed')
+      setMessage('Removed. Laptops drop it at their next sync.')
       await load()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Delete failed')
@@ -62,17 +63,22 @@ export default function AssignmentsPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-semibold">Sync assignments</h1>
-      <p className="text-zinc-600">
-        Published bundle versions assigned to teams or all members. Higher priority wins MCP
-        conflicts on employee devices.
-      </p>
+      <div className="flex max-w-[680px] flex-col gap-1">
+        <Link href="/bundles" className="text-[13px] no-underline">
+          ← Bundles
+        </Link>
+        <h1 className="m-0 text-[28px] leading-9 font-semibold">Who gets which bundle</h1>
+        <p className="m-0 text-muted-foreground">
+          Every bundle that is live, by team. When two bundles set up the same connector differently for one person, the higher
+          priority wins. To add or change people, open the bundle.
+        </p>
+      </div>
       {message ? <Alert>{message}</Alert> : null}
       {error ? <Alert variant="destructive">{error}</Alert> : null}
       {rows.length === 0 ? (
         <Card>
           <CardContent className="py-12 text-center text-zinc-500">
-            No assignments yet. Publish a bundle version and assign it from the version page.
+            No bundle is live yet. Open one under Bundles and choose Go live.
           </CardContent>
         </Card>
       ) : (
@@ -82,7 +88,7 @@ export default function AssignmentsPage() {
               <tr>
                 <th className="px-4 py-3 font-medium">Bundle</th>
                 <th className="px-4 py-3 font-medium">Version</th>
-                <th className="px-4 py-3 font-medium">Target</th>
+                <th className="px-4 py-3 font-medium">Who gets it</th>
                 <th className="px-4 py-3 font-medium">Priority</th>
                 <th className="px-4 py-3 font-medium" />
               </tr>
@@ -90,7 +96,15 @@ export default function AssignmentsPage() {
             <tbody>
               {rows.map((row) => (
                 <tr key={row.id} className="border-b last:border-0">
-                  <td className="px-4 py-3">{row.bundle?.displayName ?? row.bundleVersionId}</td>
+                  <td className="px-4 py-3">
+                    {row.bundle?.id ? (
+                      <Link href={`/bundles/${row.bundle.id}`} className="name-link">
+                        {row.bundle.displayName}
+                      </Link>
+                    ) : (
+                      (row.bundle?.displayName ?? row.bundleVersionId)
+                    )}
+                  </td>
                   <td className="px-4 py-3">v{row.bundle?.version ?? '?'}</td>
                   <td className="px-4 py-3">
                     {row.targetType === 'all_members'

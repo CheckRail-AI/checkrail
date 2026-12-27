@@ -396,10 +396,10 @@ export function buildBundleRiskReport(input: {
     code: 'blast_radius',
     title:
       blastRadius.assignmentCount === 0
-        ? 'Bundle is not currently assigned — no devices receive it until assigned'
-        : `Current assignments reach ${blastRadius.deviceCount} device(s) across ${blastRadius.memberCount} member(s)`,
+        ? 'Nobody is chosen to get this bundle yet — no devices receive it until it goes live for someone'
+        : `Going live reaches ${blastRadius.deviceCount} device(s) across ${blastRadius.memberCount} member(s)`,
     path: 'assignments',
-    detail: `${blastRadius.assignmentCount} assignment(s)`,
+    detail: `${blastRadius.assignmentCount} team or all-members target(s)`,
   })
 
   return finalize(

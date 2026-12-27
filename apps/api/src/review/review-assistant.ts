@@ -30,16 +30,25 @@ export class ReviewArtifactMissingError extends Error {}
 // Risk report
 // ---------------------------------------------------------------------------
 
-/** Devices that would receive a new version of this bundle via its current assignments. */
+/** Devices that would receive a new version of this bundle: its current assignments, else its planned audience. */
 export async function countBundleBlastRadius(
   organizationId: string,
   bundleId: string,
 ): Promise<BlastRadius> {
-  const versions = await prisma.bundleVersion.findMany({ where: { bundleId }, select: { id: true } })
+  const bundle = await prisma.bundle.findFirst({
+    where: { id: bundleId, organizationId },
+    select: { audience: true, versions: { select: { id: true } } },
+  })
   const assignments = await prisma.syncAssignment.findMany({
-    where: { organizationId, bundleVersionId: { in: versions.map((v) => v.id) } },
+    where: { organizationId, bundleVersionId: { in: (bundle?.versions ?? []).map((v) => v.id) } },
     select: { targetType: true, targetId: true },
   })
+  // Not live yet: report who it is planned for, so the reviewer sees the reach before anyone has it.
+  if (assignments.length === 0) {
+    const plan = bundle?.audience as { allMembers?: boolean; teamIds?: string[] } | null | undefined
+    if (plan?.allMembers) assignments.push({ targetType: 'all_members', targetId: null })
+    else for (const targetId of plan?.teamIds ?? []) assignments.push({ targetType: 'team', targetId })
+  }
   if (assignments.length === 0) return { assignmentCount: 0, memberCount: 0, deviceCount: 0 }
 
   const allMembers = assignments.some((a) => a.targetType === 'all_members')

@@ -85,6 +85,7 @@ Not lazy about: input validation at trust boundaries, error handling that preven
    - [0026](./docs/adr/0026-open-source-and-free-self-host.md) — open source under AGPL-3.0 (schema/adapters MIT); free self-host with no license or seat limit
    - [0027](./docs/adr/0027-hosted-connectors.md) — hosted connectors: CheckRail serves vetted stdio-only MCP servers from a separate stateless service
    - [0029](./docs/adr/0029-passwordless-sign-in.md) — no passwords: email links, Google or SSO; an admin issues links where there is no email; colleagues join by verified domain
+   - [0032](./docs/adr/0032-one-flow-for-bundles.md) — one flow for a Bundle: audience chosen in the draft, publish and assign as one "go live"
 
 ---
 

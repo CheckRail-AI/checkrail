@@ -1,14 +1,17 @@
 'use client'
 
 import Link from 'next/link'
-import { useParams, useRouter } from 'next/navigation'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useParams, useRouter, useSearchParams } from 'next/navigation'
+import { useCallback, useEffect, useState } from 'react'
+import { whoText } from '@/components/audience-picker'
+import { CLIENTS, editPath, entryId, liveVersionOf, openDraft, phaseOf, phaseOfStatus, PHASE, type Manifest, type Rollout, type ServerEntry } from '@/components/bundles/bundle'
+import { capital, Notice } from '@/components/bundles/composer'
+import { GoLiveDialog } from '@/components/bundles/go-live-dialog'
 import { apiFetch } from '@/lib/api'
 import { formatApiError } from '@/lib/api-errors'
 import { useSession } from '@/lib/session'
 import { ArchiveActions } from '@/components/archive-actions'
-import { ArchiveBlockersList } from '@/components/archive-blockers-list'
-import { monogram, type Connector } from '@/components/connectors/types'
+import { monogram, STATUS_LABEL, type Connector } from '@/components/connectors/types'
 import { VendorLogo } from '@/components/connectors/vendor-logo'
 import type { ArchiveBlocker, CatalogUsageItem } from '@/lib/catalog-types'
 
@@ -27,42 +30,14 @@ interface BundleDetail {
   displayName: string
   description: string | null
   archivedAt: string | null
-  assignments: CatalogUsageItem[]
-  assignmentCount: number
+  assignments: (CatalogUsageItem & { bundleVersionId: string; bundleVersion: number })[]
   archiveBlockers: ArchiveBlocker[]
+  rollout: Rollout
+  pendingReviewId: string | null
   versions: BundleVersion[]
 }
 
-type Entry =
-  | { connectorRef: string; displayName?: string }
-  | { id: string; displayName?: string; transport: string; command?: string; args?: string[]; url?: string; env?: Record<string, string>; proxy?: boolean; auth?: { type?: string } }
-interface Spec {
-  clientTargets?: string[]
-  mcpServers?: Entry[]
-  skillPackRefs?: { skillPackId: string; version: number }[]
-}
-
-const CLIENTS: Record<string, { name: string; file: string; skills: string }> = {
-  cursor: { name: 'Cursor', file: '~/.cursor/mcp.json', skills: '~/.cursor/skills/' },
-  'claude-code': { name: 'Claude Code', file: '~/.claude.json  (mcpServers only — the rest is left alone)', skills: '~/.claude/skills/' },
-  vscode: { name: 'VS Code', file: 'VS Code user mcp.json', skills: '~/.copilot/skills/' },
-  antigravity: { name: 'Antigravity', file: '~/.gemini/config/mcp_config.json', skills: '~/.gemini/config/skills/' },
-  'gemini-cli': { name: 'Gemini CLI (deprecated)', file: '~/.gemini/settings.json', skills: '~/.gemini/skills/' },
-  'copilot-cli': { name: 'Copilot CLI', file: '~/.copilot/mcp-config.json', skills: '~/.copilot/skills/' },
-  codex: { name: 'Codex', file: '~/.codex/config.toml', skills: '~/.agents/skills/' },
-  opencode: { name: 'OpenCode', file: '~/.config/opencode/opencode.json', skills: '~/.config/opencode/skills/' },
-}
-
-const VERSION_BADGE: Record<string, string> = {
-  published: 'badge b-allow',
-  approved: 'badge b-allow',
-  pending_security: 'badge b-pend',
-  draft: 'badge b-pend',
-  rejected: 'badge b-deny',
-}
-
-const idOf = (e: Entry) => ('connectorRef' in e ? e.connectorRef : e.id)
-const laptopSecret = (e: Entry) => !('connectorRef' in e) && (Object.values(e.env ?? {}).some((v) => v.startsWith('${KEYCHAIN:')) || e.auth?.type === 'static_headers')
+const laptopSecret = (e: ServerEntry) => !('connectorRef' in e) && (Object.values(e.env ?? {}).some((v) => v.startsWith('${KEYCHAIN:')) || e.auth?.type === 'static_headers')
 
 /**
  * What the agent writes into one app: every server points at CheckRail Agent on
@@ -83,17 +58,23 @@ function preview(client: string, ids: string[], direct: Map<string, string>) {
   return `{\n  "${key}": {\n${body}\n  }\n}`
 }
 
-/** A Bundle (CheckRail Agent): what lands on a laptop, built from connectors, laptop-only servers and skills. */
+/** A Bundle: the next step for the version on its way, who has it, what's in it, and what lands on a laptop. */
 export default function BundleDetailPage() {
   const { id } = useParams<{ id: string }>()
   const router = useRouter()
+  const params = useSearchParams()
   const { hasRole } = useSession()
+  const isAdmin = hasRole('admin')
   const [bundle, setBundle] = useState<BundleDetail | null>(null)
   const [connectors, setConnectors] = useState<Connector[]>([])
   const [packs, setPacks] = useState<{ id: string; slug: string; displayName: string }[]>([])
   const [client, setClient] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [creating, setCreating] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState<string | null>(null)
+  /** The version the "go live" dialog is open for. */
+  const [goingLive, setGoingLive] = useState<{ id: string; version: number } | null>(null)
+  const [confirmOffline, setConfirmOffline] = useState(false)
 
   const load = useCallback(async () => {
     const [{ bundle: b }, c, p] = await Promise.all([
@@ -112,89 +93,154 @@ export default function BundleDetailPage() {
       return
     }
     load().catch((e) => setError(formatApiError(e)))
+    // A connector enabled in another tab, or a review decided meanwhile, shows when you come back.
+    const refresh = () => void load().catch(() => undefined)
+    window.addEventListener('focus', refresh)
+    return () => window.removeEventListener('focus', refresh)
   }, [hasRole, router, load])
 
   const latest = bundle?.versions[0] ?? null
-  const live = useMemo(() => bundle?.versions.find((v) => v.status === 'published') ?? null, [bundle])
-  const openDraft = useMemo(() => bundle?.versions.find((v) => v.status === 'draft' || v.status === 'rejected') ?? null, [bundle])
+  const live = bundle ? liveVersionOf(bundle) : null
   const shown = live ?? latest
-  const spec = ((shown?.manifest as { spec?: Spec } | undefined)?.spec ?? {}) as Spec
+  const spec: Partial<Manifest['spec']> = (shown?.manifest as Manifest | undefined)?.spec ?? {}
   const targets = spec.clientTargets ?? []
   const current = client && targets.includes(client) ? client : (targets[0] ?? null)
 
-  async function createNewVersion() {
-    if (!bundle || latest?.status !== 'published') return
-    setCreating(true)
+  // "Go live" in the list lands here with the dialog open.
+  const wantsGoLive = params.get('golive') === '1'
+  useEffect(() => {
+    if (!wantsGoLive || !isAdmin || !latest || (latest.status !== 'approved' && latest.status !== 'published')) return
+    setGoingLive({ id: latest.id, version: latest.version })
+    window.history.replaceState(null, '', window.location.pathname)
+  }, [wantsGoLive, isAdmin, latest])
+
+  async function run(action: () => Promise<void>) {
+    setBusy(true)
     setError(null)
+    setMessage(null)
     try {
-      const { bundleVersion } = await apiFetch<{ bundleVersion: { id: string } }>(`/v1/bundles/${id}/versions`, {
-        method: 'POST',
-        body: JSON.stringify({ manifest: (live ?? latest).manifest }),
-      })
-      router.push(`/bundles/${id}/versions/${bundleVersion.id}`)
+      await action()
     } catch (e) {
       setError(formatApiError(e))
     } finally {
-      setCreating(false)
+      setBusy(false)
     }
   }
+  const edit = () =>
+    run(async () => {
+      const href = await openDraft(id)
+      if (href) router.push(href)
+    })
+  const takeOffline = () =>
+    run(async () => {
+      await apiFetch(`/v1/bundles/${id}/take-offline`, { method: 'POST', body: '{}' })
+      setConfirmOffline(false)
+      await load()
+      setMessage('Nobody gets this bundle any more. Laptops drop it at their next sync.')
+    })
 
   if (!bundle) return <p className="text-muted-foreground">{error ?? 'Loading…'}</p>
+
+  const phase = phaseOf({ archived: Boolean(bundle.archivedAt), live: Boolean(live), latestStatus: latest?.status ?? null })
+  const who = whoText(bundle.rollout.audience, bundle.rollout.teams)
+  const upcoming = latest && live && latest.version > live.version ? latest : null
+  // The version whose next step the panel is about.
+  const moving = upcoming ?? (live ? null : latest)
 
   const servers = spec.mcpServers ?? []
   const fromConnectors = servers.filter((e) => 'connectorRef' in e)
   const laptopOnly = servers.filter((e) => !('connectorRef' in e))
   const direct = new Map(laptopOnly.flatMap((e) => (!('connectorRef' in e) && e.proxy === false && e.url ? [[e.id, e.url] as const] : [])))
   const connectorOf = (slug: string) => connectors.find((c) => c.slug === slug)
+  // Going live is refused until these are enabled, so say it now and not on the button.
+  const notEnabled = ((moving?.manifest as Manifest | undefined)?.spec.mcpServers ?? []).flatMap((e) => {
+    const c = 'connectorRef' in e ? connectorOf(e.connectorRef) : undefined
+    return c && c.status !== 'enabled' ? [c] : []
+  })
 
   return (
     <>
       <span className="text-[13px] text-muted-foreground">
-        CheckRail Agent › <Link href="/bundles">Bundles</Link>
+        <Link href="/bundles">← Bundles</Link>
       </span>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex max-w-[720px] flex-col gap-1.5">
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="m-0 text-[28px] leading-9 font-semibold">{bundle.displayName}</h1>
-            {shown ? (
-              <span className={VERSION_BADGE[shown.status] ?? 'badge'}>
-                v{shown.version} · {shown.status.replace('_', ' ')}
-              </span>
-            ) : null}
+            <span className={PHASE[phase].cls}>
+              {PHASE[phase].label}
+              {live ? ` · v${live.version}` : ''}
+            </span>
           </div>
-          <p className="m-0 text-muted-foreground">
-            {bundle.description ??
-              'A Bundle is what CheckRail Agent puts on a laptop. It’s built from connectors you’ve already approved, plus anything that can only run locally, plus skills.'}
-          </p>
+          {bundle.description ? <p className="m-0 text-muted-foreground">{bundle.description}</p> : null}
         </div>
-        <div className="flex gap-2">
-          {openDraft ? (
-            <Link className="btn btn-primary" href={`/bundles/${id}/versions/${openDraft.id}`}>
-              Edit v{openDraft.version} draft
-            </Link>
-          ) : latest?.status === 'published' && !bundle.archivedAt ? (
-            <button type="button" className="btn" disabled={creating} onClick={() => void createNewVersion()}>
-              {creating ? 'Creating…' : 'New version'}
-            </button>
-          ) : null}
-        </div>
+        {!bundle.archivedAt && (!latest || latest.status === 'published' || latest.status === 'approved') ? (
+          <button type="button" className="btn" disabled={busy} onClick={() => void edit()}>
+            {latest ? 'Change what’s in it' : 'Add skills and connectors'}
+          </button>
+        ) : null}
       </div>
-      {error ? <p className="m-0 text-denied">{error}</p> : null}
-      {bundle.archivedAt ? <p className="m-0 text-muted-foreground">This bundle is archived and hidden from the catalog. Restore it to assign it again.</p> : null}
-      {latest && latest.status !== 'published' && !openDraft ? (
-        <p className="m-0 text-muted-foreground">
-          v{latest.version} is {latest.status.replace('_', ' ')} — finish review and publish before starting another version.
+      {error ? (
+        <p role="alert" className="m-0 text-denied">
+          {error}
         </p>
+      ) : null}
+      {message ? (
+        <p role="status" className="m-0 rounded-[10px] border border-allowed-line bg-allowed-soft px-4 py-3">
+          {message}
+        </p>
+      ) : null}
+      {bundle.archivedAt ? <p className="m-0 text-muted-foreground">This bundle is archived and hidden from the catalog. Restore it to use it again.</p> : null}
+      {moving && !bundle.archivedAt ? (
+        <NextStep
+          version={moving}
+          who={who}
+          nobodyChosen={who === 'nobody yet'}
+          replaces={live?.version ?? null}
+          bundleId={id}
+          reviewId={hasRole('security') ? bundle.pendingReviewId : null}
+          isAdmin={isAdmin}
+          blocked={notEnabled.length > 0}
+          onGoLive={() => setGoingLive(moving)}
+        />
+      ) : null}
+      {moving && !bundle.archivedAt
+        ? notEnabled.map((c) => (
+            <Notice key={c.slug} link={{ label: `Open ${c.name}`, href: `/connectors/${encodeURIComponent(c.slug)}` }}>
+              <b>{c.name}</b> isn’t enabled yet ({STATUS_LABEL[c.status].toLowerCase()}). v{moving.version} can go live once it is.
+            </Notice>
+          ))
+        : null}
+      {goingLive ? (
+        <GoLiveDialog
+          bundleName={bundle.displayName}
+          version={goingLive}
+          rollout={bundle.rollout}
+          liveVersion={live?.version ?? null}
+          onClose={() => setGoingLive(null)}
+          onDone={(text) => {
+            setGoingLive(null)
+            setMessage(text)
+            load().catch((e) => setError(formatApiError(e)))
+          }}
+        />
       ) : null}
 
       <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr))]">
         <div className="card px-4 py-3.5">
-          <div className="text-[13px] text-muted-foreground">Assigned to</div>
-          <div className="text-lg font-semibold">{bundle.assignments.length ? bundle.assignments.map((a) => a.label).join(', ') : 'Nobody yet'}</div>
+          <div className="flex items-center justify-between gap-2 text-[13px] text-muted-foreground">
+            {live ? 'Who has it' : 'Who it’s for'}
+            {live && isAdmin && !bundle.archivedAt ? (
+              <button type="button" className="btn btn-sm -my-1" onClick={() => setGoingLive(live)}>
+                Change
+              </button>
+            ) : null}
+          </div>
+          <div className="text-lg font-semibold">{capital(who)}</div>
         </div>
         <div className="card px-4 py-3.5">
           <div className="text-[13px] text-muted-foreground">Live version</div>
-          <div className="text-lg font-semibold">{live ? `v${live.version}` : 'Not published'}</div>
+          <div className="text-lg font-semibold">{live ? `v${live.version}` : 'None'}</div>
         </div>
         <div className="card px-4 py-3.5">
           <div className="text-[13px] text-muted-foreground">Apps it configures</div>
@@ -207,17 +253,17 @@ export default function BundleDetailPage() {
           <section className="card flex flex-col px-5 py-[18px]">
             <div className="flex items-baseline justify-between">
               <span className="kicker">From Connectors</span>
-              <span className="text-xs text-muted-foreground">already reviewed · same policies</span>
+              <span className="text-xs text-muted-foreground">your policies apply</span>
             </div>
             {fromConnectors.length === 0 ? <span className="py-3 text-muted-foreground">None.</span> : null}
             {fromConnectors.map((e) => {
-              const c = connectorOf(idOf(e))
+              const c = connectorOf(entryId(e))
               return (
-                <div key={idOf(e)} className="ds-list-item">
-                  <VendorLogo name={c?.name ?? idOf(e)} icon={c?.icon} className="logo" />
+                <div key={entryId(e)} className="ds-list-item">
+                  <VendorLogo name={c?.name ?? entryId(e)} icon={c?.icon} className="logo" />
                   <span className="flex-1">
-                    <Link href={`/connectors/${idOf(e)}`} className="font-medium text-foreground no-underline hover:text-allowed">
-                      {c?.name ?? idOf(e)}
+                    <Link href={`/connectors/${entryId(e)}`} className="font-medium text-foreground no-underline hover:text-allowed">
+                      {c?.name ?? entryId(e)}
                     </Link>
                     <br />
                     <span className="text-[13px] text-muted-foreground">
@@ -225,43 +271,42 @@ export default function BundleDetailPage() {
                       {c?.auth.type === 'oauth' ? ' · member signs in with own account' : ''}
                     </span>
                   </span>
-                  <span className={c?.status === 'enabled' ? 'badge b-allow' : 'badge b-pend'}>{c?.status === 'enabled' ? 'via CheckRail' : (c?.status ?? 'missing')}</span>
+                  <span className={c?.status === 'enabled' ? 'badge b-allow' : 'badge b-pend'}>{c?.status === 'enabled' ? 'via CheckRail' : c ? STATUS_LABEL[c.status] : 'missing'}</span>
                 </div>
               )
             })}
           </section>
 
-          <section className="card flex flex-col px-5 py-[18px]">
-            <div className="flex items-baseline justify-between">
-              <span className="kicker">Laptop only</span>
-              <span className="text-xs text-muted-foreground">can’t run in the cloud</span>
-            </div>
-            {laptopOnly.length === 0 ? <span className="py-3 text-muted-foreground">None.</span> : null}
-            {laptopOnly.map((e) =>
-              'connectorRef' in e ? null : (
-                <div key={e.id} className="ds-list-item">
-                  <span className="logo">{monogram(e.displayName ?? e.id)}</span>
-                  <span className="min-w-0 flex-1">
-                    <b className="mono text-[13px] font-medium">{e.id}</b>
-                    <br />
-                    <span className="mono text-xs break-all text-muted-foreground">
-                      {e.transport} · {e.transport === 'stdio' ? [e.command, ...(e.args ?? [])].join(' ') : e.url}
+          {laptopOnly.length ? (
+            <section className="card flex flex-col px-5 py-[18px]">
+              <div className="flex items-baseline justify-between">
+                <span className="kicker">Laptop only</span>
+                <span className="text-xs text-muted-foreground">can’t run in the cloud</span>
+              </div>
+              {laptopOnly.map((e) =>
+                'connectorRef' in e ? null : (
+                  <div key={e.id} className="ds-list-item">
+                    <span className="logo">{monogram(e.displayName ?? e.id)}</span>
+                    <span className="min-w-0 flex-1">
+                      <b className="mono text-[13px] font-medium">{e.id}</b>
+                      <br />
+                      <span className="mono text-xs break-all text-muted-foreground">
+                        {e.transport} · {e.transport === 'stdio' ? [e.command, ...(e.args ?? [])].join(' ') : e.url}
+                      </span>
                     </span>
-                  </span>
-                  {laptopSecret(e) ? (
-                    <span className="badge b-key">secret in each laptop’s keychain</span>
-                  ) : e.proxy === false ? (
-                    <span className="badge b-deny">direct · bypasses CheckRail</span>
-                  ) : (
-                    <span className="badge b-allow">via CheckRail</span>
-                  )}
-                </div>
-              ),
-            )}
-            {laptopOnly.length ? (
+                    {laptopSecret(e) ? (
+                      <span className="badge b-key">secret in each laptop’s keychain</span>
+                    ) : e.proxy === false ? (
+                      <span className="badge b-deny">direct · bypasses CheckRail</span>
+                    ) : (
+                      <span className="badge b-allow">via CheckRail</span>
+                    )}
+                  </div>
+                ),
+              )}
               <span className="pt-2 text-[13px] text-muted-foreground">Calls still go through CheckRail, so Policies and Activity cover them. Secrets never leave the laptop.</span>
-            ) : null}
-          </section>
+            </section>
+          ) : null}
 
           <section className="card flex flex-col px-5 py-[18px]">
             <div className="flex items-baseline justify-between">
@@ -270,13 +315,13 @@ export default function BundleDetailPage() {
             </div>
             {(spec.skillPackRefs ?? []).length === 0 ? <span className="py-3 text-muted-foreground">None.</span> : null}
             {(spec.skillPackRefs ?? []).map((r) => {
-              const p = packs.find((x) => x.id === r.skillPackId)
+              const p = packs.find((x) => x.id === r.skillPackId || x.slug === r.skillPackId)
               return (
                 <div key={r.skillPackId} className="ds-list-item">
                   <span className="logo">SK</span>
                   <span className="flex-1">
                     <b className="mono text-[13px] font-medium">{p?.slug ?? r.skillPackId}</b> <span className="text-[13px] text-muted-foreground">v{r.version}</span>
-                    {p ? (
+                    {p && p.displayName !== p.slug ? (
                       <>
                         <br />
                         <span className="text-[13px] text-muted-foreground">{p.displayName}</span>
@@ -298,40 +343,46 @@ export default function BundleDetailPage() {
                   </Link>{' '}
                   <span className="text-muted-foreground">· {new Date(v.createdAt).toLocaleDateString([], { day: 'numeric', month: 'short' })}</span>
                 </span>
-                <span className={v.id === live?.id ? 'badge b-allow' : v.status === 'published' ? 'badge' : (VERSION_BADGE[v.status] ?? 'badge')}>
-                  {v.status === 'published'
-                    ? v.id === live?.id
-                      ? `published ${v.publishedAt ? new Date(v.publishedAt).toLocaleDateString([], { day: 'numeric', month: 'short' }) : ''}`
-                      : 'superseded'
-                    : v.status.replace('_', ' ')}
+                <span className={v.id === live?.id ? 'badge b-allow' : v.status === 'published' ? 'badge' : PHASE[phaseOfStatus(v.status)].cls}>
+                  {v.id === live?.id ? 'live' : v.status === 'published' ? 'not live' : PHASE[phaseOfStatus(v.status)].label.toLowerCase()}
                 </span>
+                {isAdmin && !bundle.archivedAt && v.status === 'published' && v.id !== live?.id && v.id !== moving?.id ? (
+                  <button type="button" className="btn btn-sm" onClick={() => setGoingLive(v)}>
+                    {live && v.version > live.version ? 'Use' : 'Go back to'} v{v.version}
+                  </button>
+                ) : null}
               </div>
             ))}
           </section>
 
-          {bundle.assignments.length ? (
-            <section className="card flex flex-col px-5 py-[18px]">
-              <span className="kicker pb-1">Assignments</span>
-              {bundle.assignments.map((a) => (
-                <div key={`${a.href}-${a.label}`} className="ds-list-item justify-between">
-                  <span>{a.label}</span>
-                  <Link href={a.href} className="text-[13px]">
-                    Manage
-                  </Link>
-                </div>
-              ))}
+          {isAdmin && bundle.assignments.length ? (
+            <section className="card flex flex-wrap items-center justify-between gap-3 px-5 py-[18px]">
+              <span className="flex-[1_1_260px] text-muted-foreground">
+                {confirmOffline ? `${capital(who)} will lose everything in this bundle at their next sync.` : 'Take it away from everyone. You can put it back later, and it has to be offline before you archive it.'}
+              </span>
+              <span className="flex gap-2">
+                {confirmOffline ? (
+                  <button type="button" className="btn btn-sm" disabled={busy} onClick={() => setConfirmOffline(false)}>
+                    Keep it live
+                  </button>
+                ) : null}
+                <button type="button" className="btn btn-sm btn-danger" disabled={busy} onClick={() => (confirmOffline ? void takeOffline() : setConfirmOffline(true))}>
+                  {confirmOffline ? 'Yes, take it offline' : 'Take offline'}
+                </button>
+              </span>
             </section>
           ) : null}
-          {!bundle.archivedAt && bundle.archiveBlockers.length > 0 ? <ArchiveBlockersList blockers={bundle.archiveBlockers} kind="bundle" /> : null}
-          <ArchiveActions
-            kind="bundle"
-            id={bundle.id}
-            displayName={bundle.displayName}
-            archivedAt={bundle.archivedAt}
-            hasPublishedVersions={Boolean(live)}
-            archiveBlockers={bundle.archiveBlockers}
-            onChanged={() => void load().catch((e) => setError(formatApiError(e)))}
-          />
+          {bundle.assignments.length === 0 ? (
+            <ArchiveActions
+              kind="bundle"
+              id={bundle.id}
+              displayName={bundle.displayName}
+              archivedAt={bundle.archivedAt}
+              hasPublishedVersions={bundle.versions.some((v) => v.status === 'published')}
+              archiveBlockers={bundle.archiveBlockers}
+              onChanged={() => void load().catch((e) => setError(formatApiError(e)))}
+            />
+          ) : null}
         </div>
 
         <section className="card flex min-w-0 flex-[1_1_460px] flex-col gap-3.5 px-5 py-[18px]">
@@ -352,7 +403,7 @@ export default function BundleDetailPage() {
               </div>
               <span className="mono text-xs text-muted-foreground">{CLIENTS[current]?.file}</span>
               <pre className="mono m-0 overflow-x-auto rounded-[10px] border border-border bg-background p-4 text-xs leading-[19px] whitespace-pre">
-                {preview(current, servers.map(idOf), direct)}
+                {preview(current, servers.map(entryId), direct)}
               </pre>
               <div className="flex flex-col gap-1.5 text-[13px] text-muted-foreground">
                 <span>
@@ -371,5 +422,69 @@ export default function BundleDetailPage() {
         </section>
       </div>
     </>
+  )
+}
+
+/** The one thing this version is waiting for, and who does it. */
+function NextStep({
+  version,
+  who,
+  nobodyChosen,
+  replaces,
+  bundleId,
+  reviewId,
+  isAdmin,
+  blocked,
+  onGoLive,
+}: {
+  version: { id: string; version: number; status: string }
+  who: string
+  nobodyChosen: boolean
+  replaces: number | null
+  bundleId: string
+  reviewId: string | null
+  isAdmin: boolean
+  /** A connector in it isn't enabled yet. */
+  blocked: boolean
+  onGoLive: () => void
+}) {
+  const phase = phaseOfStatus(version.status)
+  const done = { draft: 0, sent_back: 0, in_review: 1, ready: 2, unassigned: 2 }[phase]
+  const v = `v${version.version}`
+  const target = nobodyChosen ? 'the people you choose' : who
+  const text: Record<typeof phase, string> = {
+    draft: `${v} is a draft. Finish it and send it for review.`,
+    sent_back: `The reviewer sent ${v} back. Open it to see why, fix it and send it again.`,
+    in_review: `${v} is waiting for a security reviewer. Next, an admin puts it live for ${target}.`,
+    ready: isAdmin ? `${v} is approved. Put it live for ${target}${replaces ? `, replacing v${replaces}` : ''}.` : `${v} is approved. An admin puts it live for ${target}.`,
+    unassigned: replaces ? `${v} is published, but people still have v${replaces}.` : `${v} is published, but nobody gets it.${isAdmin ? ` Put it live for ${target}.` : ' An admin puts it live.'}`,
+  }
+  return (
+    <section className="card flex flex-wrap items-center gap-x-8 gap-y-4 border-allowed-line px-5 py-4" aria-label="Next step">
+      <ol className="m-0 flex list-none flex-wrap gap-x-5 gap-y-2 p-0" aria-label={`Progress of ${v}`}>
+        {['Put together', 'Reviewed', 'Live'].map((label, i) => (
+          <li key={label} className="flex items-center gap-2" aria-current={i === done ? 'step' : undefined}>
+            <span className={`num ${i < done ? 'num-done' : i === done ? 'num-next' : ''}`}>{i < done ? '✓' : i + 1}</span>
+            <span className={i === done ? 'font-medium' : 'text-muted-foreground'}>{label}</span>
+          </li>
+        ))}
+      </ol>
+      <span className="flex-[1_1_300px]">{text[phase]}</span>
+      {phase === 'draft' || phase === 'sent_back' ? (
+        <Link className="btn btn-primary" href={editPath(bundleId, version.id)}>
+          {phase === 'draft' ? 'Continue' : 'Fix & resend'}
+        </Link>
+      ) : null}
+      {phase === 'in_review' && reviewId ? (
+        <Link className="btn btn-primary" href={`/review/${reviewId}`}>
+          Review it
+        </Link>
+      ) : null}
+      {(phase === 'ready' || phase === 'unassigned') && isAdmin ? (
+        <button type="button" className="btn btn-primary" disabled={blocked} onClick={onGoLive}>
+          {nobodyChosen ? 'Choose who gets it' : 'Go live'}
+        </button>
+      ) : null}
+    </section>
   )
 }

@@ -187,7 +187,7 @@ export default function TeamDetailPage() {
       <Tabs defaultValue="members">
         <TabsList>
           <TabsTrigger value="members">Members</TabsTrigger>
-          <TabsTrigger value="assignments">Assignments</TabsTrigger>
+          <TabsTrigger value="assignments">Bundles</TabsTrigger>
           <TabsTrigger value="danger">Danger zone</TabsTrigger>
         </TabsList>
 
@@ -269,7 +269,7 @@ export default function TeamDetailPage() {
                 {assignments.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={3} className="text-center text-muted-foreground">
-                      No sync assignments target this team.
+                      This team has no bundles yet.
                     </TableCell>
                   </TableRow>
                 ) : (
@@ -288,13 +288,17 @@ export default function TeamDetailPage() {
             </Table>
           </div>
           <p className="mt-2 text-sm text-muted-foreground">
-            Create assignments from a published bundle version page.
+            Choose who gets a bundle on the bundle itself, under{' '}
+            <Link href="/bundles" className="underline">
+              Bundles
+            </Link>
+            .
           </p>
         </TabsContent>
 
         <TabsContent value="danger" className="space-y-3 rounded-lg border border-destructive/30 p-4">
           <p className="text-sm text-muted-foreground">
-            Deleting a team removes team membership and team-targeted assignment links.
+            Deleting a team removes its members from it, and the bundles it was given.
           </p>
           <Button variant="destructive" onClick={() => void deleteTeam()}>
             Delete team
