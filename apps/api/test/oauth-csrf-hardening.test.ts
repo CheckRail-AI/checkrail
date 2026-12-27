@@ -601,6 +601,73 @@ describe('MR-7 HTTP + Postgres hardening (OAuth, CSRF, body-limit, four-eyes, RB
     assert.equal(((await revokedRefreshRes.json()) as { error?: string }).error, 'access_revoked')
   })
 
+  it('answers a refresh with access_revoked after offboarding, and invalid_grant when an active member replays a token', async () => {
+    const leaver = await createSignedInMember({
+      email: `leaver-${run}@oauth.test`,
+      name: 'Leaver',
+      organizationId: orgId,
+      orgRole: 'member',
+    })
+    const device = await db.device.create({
+      data: { organizationId: orgId, memberId: leaver.memberId, hostname: 'leaver-laptop', os: 'macos', agentVersion: '0.1.0' },
+    })
+    const seedToken = async (raw: string) => {
+      await db.deviceToken.create({
+        data: {
+          organizationId: orgId,
+          memberId: leaver.memberId,
+          deviceId: device.id,
+          tokenHash: hashRefreshToken(raw),
+          expiresAt: new Date(Date.now() + 86_400_000),
+        },
+      })
+      return raw
+    }
+    const refresh = async (token: string) => {
+      const res = await app.request('/oauth/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ grant_type: 'refresh_token', refresh_token: token }),
+      })
+      return { status: res.status, body: (await res.json()) as { error?: string; refresh_token?: string } }
+    }
+    const setActive = async (active: boolean) => {
+      const res = await app.request(`/v1/members/${leaver.memberId}/active`, {
+        method: 'PATCH',
+        headers: { cookie: owner.cookie, origin: env.adminOrigin, 'content-type': 'application/json' },
+        body: JSON.stringify({ active }),
+      })
+      assert.equal(res.status, 200)
+    }
+    const liveTokens = () => db.deviceToken.count({ where: { memberId: leaver.memberId, revokedAt: null } })
+    const invalidGrant = { status: 400, body: { error: 'invalid_grant' } }
+    const accessRevoked = { status: 403, body: { error: 'access_revoked' } }
+
+    // Active member: replaying a rotated token is theft, not offboarding, and kills the successor.
+    const replayed = await seedToken(`ref-replayed-${run}`)
+    assert.equal((await refresh(replayed)).status, 200)
+    assert.equal(await liveTokens(), 1)
+    assert.deepEqual(await refresh(replayed), invalidGrant)
+    assert.equal(await liveTokens(), 0)
+
+    // Offboarded through the route, which revokes the token itself: the agent still learns why.
+    const current = await seedToken(`ref-current-${run}`)
+    await setActive(false)
+    assert.equal(await liveTokens(), 0)
+    const issued = await db.deviceToken.count({ where: { memberId: leaver.memberId } })
+    assert.deepEqual(await refresh(current), accessRevoked)
+    assert.equal(await db.deviceToken.count({ where: { memberId: leaver.memberId } }), issued, 'no token issued')
+
+    // Reactivated: the old token stays dead and the member signs in again.
+    await setActive(true)
+    assert.deepEqual(await refresh(current), invalidGrant)
+
+    // Active member on a revoked device, holding a token that is already revoked.
+    await db.device.update({ where: { id: device.id }, data: { revokedAt: new Date() } })
+    assert.deepEqual(await refresh(current), accessRevoked)
+    assert.equal(await liveTokens(), 0)
+  })
+
   it('enforces global CSRF Origin + Content-Type checks and global 1 MiB body limit', async () => {
     // Missing or untrusted Origin blocked on cookie-authenticated mutating /v1/* routes.
     for (const [method, path] of [

@@ -299,23 +299,25 @@ deviceOauth.post('/oauth/token', rateLimit({ windowMs: 60_000, max: 20 }), async
         data: { revokedAt: new Date() },
       })
 
-    if (row.revokedAt) {
-      // Rotated token replayed -> assume theft, kill the whole chain.
-      await revokeFamily()
-      return c.json({ error: 'invalid_grant' }, 400)
+    // Offboarding and device-revocation enforcement: inactive member or revoked device cannot refresh.
+    const accessRevoked = async () => {
+      const [member, device] = await Promise.all([
+        prisma.member.findUnique({ where: { id: row.memberId } }),
+        row.deviceId
+          ? prisma.device.findUnique({ where: { id: row.deviceId }, select: { id: true, revokedAt: true } })
+          : null,
+      ])
+      return !member?.active || Boolean(row.deviceId && (!device || device.revokedAt))
     }
 
-    // Offboarding and device-revocation enforcement: inactive member or revoked device cannot refresh.
-    const [member, device] = await Promise.all([
-      prisma.member.findUnique({ where: { id: row.memberId } }),
-      row.deviceId
-        ? prisma.device.findUnique({ where: { id: row.deviceId }, select: { id: true, revokedAt: true } })
-        : null,
-    ])
-    if (!member || !member.active || (row.deviceId && (!device || device.revokedAt))) {
+    // Every refusal kills the whole chain: a rotated token replayed is assumed theft. Deactivation revokes
+    // the tokens too, so the reason is read from the member and device: the desktop agent tears down on
+    // access_revoked, but only signs out on invalid_grant.
+    const refuse = async () => {
       await revokeFamily()
-      return c.json({ error: 'access_revoked' }, 403)
+      return (await accessRevoked()) ? c.json({ error: 'access_revoked' }, 403) : c.json({ error: 'invalid_grant' }, 400)
     }
+    if (row.revokedAt || (await accessRevoked())) return refuse()
 
     // Atomically revoke the presented token and mint its successor in one transaction.
     // A concurrent replay blocks on the row lock, sees count === 0 after commit, and revokes the family.
@@ -335,10 +337,7 @@ deviceOauth.post('/oauth/token', rateLimit({ windowMs: 60_000, max: 20 }), async
         tx,
       )
     })
-    if (!pair) {
-      await revokeFamily()
-      return c.json({ error: 'invalid_grant' }, 400)
-    }
+    if (!pair) return refuse()
     return c.json(pair)
   }
 

@@ -144,7 +144,7 @@ Better Auth sessions are cookie-based for the **web admin**. The **desktop agent
 | Access token | Memory | Short (~15 min) |
 | Device id | Agent state + API | Until revoked |
 
-On `member.active = false` or org offboarding: API returns `401` → agent shows "Access revoked" and stops sync.
+On `member.active = false` or device revocation: the device APIs return `401` and a token refresh returns `403 access_revoked` → agent shows "Access revoked" and stops sync. A refresh that returns `400 invalid_grant` (expired, or a replayed token) only signs the agent out.
 
 ### Sign-in UX copy
 
