@@ -35,13 +35,13 @@
 - **Auditable trust boundaries:** Full source, published [Security Overview](./docs/security-overview.md), and [Threat Model](./docs/threat-model.md) covering every trust boundary and known open risk.
 
 <p align="center">
-  <a href="https://www.youtube.com/@CheckRailAI">
+  <a href="https://youtu.be/K4K9YHUfV-A">
     <img src="./assets/admin-overview.png" alt="CheckRail Admin Console — live Org MCP Endpoint flow with deterministic tool policies and metadata-only activity" width="100%" />
   </a>
 </p>
 
 <p align="center">
-  <em>Control plane overview: AI tools → CheckRail policy &amp; credential broker → Connectors · <a href="https://www.youtube.com/@CheckRailAI">Watch walkthrough on YouTube →</a></em>
+  <em>Control plane overview: AI tools → CheckRail policy &amp; credential broker → Connectors · <a href="https://youtu.be/K4K9YHUfV-A">Watch walkthrough on YouTube →</a></em>
 </p>
 
 <details>
