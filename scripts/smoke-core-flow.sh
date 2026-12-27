@@ -184,15 +184,14 @@ ok "heartbeat + inventory + invocation events accepted"
 step "offboarding: inactive member cannot refresh"
 curl -sf -b "$JAR_ADMIN" -X PATCH "$API/v1/members/$EMP_MEMBER_ID/active" -H "Origin: $ADMIN_ORIGIN" \
   -H 'content-type: application/json' -d '{"active":false}' >/dev/null
-# Deactivation revokes the member's device tokens, so refresh sees a dead token: 400 invalid_grant.
-# Check the error too: a malformed request is also a 400.
+# access_revoked, not invalid_grant: CheckRail Agent only tears down on access_revoked.
 DENIED=$(curl -s -w ' %{http_code}' -X POST "$API/oauth/token" -H 'content-type: application/json' \
   -d "{\"grant_type\":\"refresh_token\",\"refresh_token\":\"$REFRESH2\"}")
 # Print only the status and error on failure: a 200 body holds live tokens.
 DENIED="${DENIED##* } $(jq -r '.error? // "no error"' <<<"${DENIED% *}" 2>/dev/null || true)"
-[ "$DENIED" = "400 invalid_grant" ] || fail "inactive member not refused as expected ($DENIED)"
+[ "$DENIED" = "403 access_revoked" ] || fail "inactive member not refused as expected ($DENIED)"
 API_DENIED=$(curl -s -o /dev/null -w '%{http_code}' -H "authorization: Bearer $ACCESS2" "$API/v1/devices/me/sync")
 [ "$API_DENIED" = "401" ] || fail "inactive member still syncing ($API_DENIED)"
-ok "refresh 400 invalid_grant + sync 401 after member.active=false"
+ok "refresh 403 access_revoked + sync 401 after member.active=false"
 
 printf '\n\033[32mAll task 02 smoke checks passed.\033[0m\n'

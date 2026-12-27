@@ -58,5 +58,5 @@ Unit tests: `npm -w @checkrail-ai/api test`
 - **Web admin**: Better Auth session cookie (`/api/auth/*`). POSTs to BA routes need an `Origin` header.
 - **Desktop agent**: public client `desktop`, PKCE S256, loopback redirect only.
   Access JWT 15 min (memory), rotating refresh 30 d (OS keychain, [ADR-0003](../../docs/adr/0003-secrets-in-device-keychain-only.md)).
-- **Offboarding**: `PATCH /v1/members/:id/active {"active": false}` → device tokens revoked: refresh 400 `invalid_grant` + device APIs 401.
+- **Offboarding**: `PATCH /v1/members/:id/active {"active": false}` → device tokens revoked: refresh 403 `access_revoked` + device APIs 401.
 - Walkthrough: [`scripts/smoke-core-flow.sh`](../../scripts/smoke-core-flow.sh) runs the whole flow with curl; [employee-onboarding.md](../../docs/auth/employee-onboarding.md) explains it
