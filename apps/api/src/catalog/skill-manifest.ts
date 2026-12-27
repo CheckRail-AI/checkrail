@@ -36,7 +36,7 @@ export async function buildSkillManifest(archive: Buffer, slug: string): Promise
     return { skill }
   } catch (error) {
     const reasons = SkillCatalogError.isInstance(error) ? error.problems.map((p) => p.message) : [error instanceof Error ? error.message : 'unreadable skill']
-    return { unavailable: reasons.join('; ') }
+    return { unavailable: `${reasons.join('; ').replace(/\.$/, '')}.` }
   }
 }
 
@@ -69,6 +69,20 @@ export async function backfillSkillManifests(organizationId: string): Promise<nu
 
 export function readSkillManifest(value: unknown): SkillManifest | null {
   return value && typeof value === 'object' && ('skill' in value || 'unavailable' in value) ? (value as SkillManifest) : null
+}
+
+/** Why a published version cannot be served over MCP, computing its manifest first if it has none; null when it can be. */
+export async function skillUnavailableReason(version: { id: string; status: string; blobKey: string; skillPack: { slug: string } }): Promise<string | null> {
+  if (version.status !== 'published') return null
+  const stored = await prisma.skillPackVersion.findUnique({ where: { id: version.id }, select: { skillManifest: true } })
+  let manifest = readSkillManifest(stored?.skillManifest)
+  if (!manifest) {
+    const skillManifest = await skillManifestFor(version)
+    if (!skillManifest) return 'Its files could not be read. Open this page again to retry.'
+    await prisma.skillPackVersion.update({ where: { id: version.id }, data: { skillManifest } })
+    manifest = readSkillManifest(skillManifest)
+  }
+  return manifest && 'unavailable' in manifest ? manifest.unavailable : null
 }
 
 /** A served file's path inside its pack, from its `skill://` address. */

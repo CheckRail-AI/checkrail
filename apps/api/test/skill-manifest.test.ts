@@ -3,9 +3,14 @@ import { createHash, generateKeyPairSync } from 'node:crypto'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { once } from 'node:events'
+import type { AddressInfo } from 'node:net'
 import { after, before, beforeEach, describe, it } from 'node:test'
+import { serve } from '@hono/node-server'
+import { Hono, type Context } from 'hono'
 
 process.env.NODE_ENV = 'test'
+process.env.CHECKRAIL_OPEN_SIGNUP = '1'
 process.env.DATABASE_URL ??= 'postgresql://mcpe:mcpe@localhost:5433/mcpe'
 process.env.BETTER_AUTH_SECRET ??= 'test-secret'
 process.env.DEVICE_JWT_SECRET ??= 'test-device-secret'
@@ -16,9 +21,12 @@ const { env } = await import('../src/env.js')
 const { issueMcpAccessToken } = await import('../src/lib/mcp-oauth.js')
 const { setMcpSigningKeyForTests } = await import('../src/lib/mcp-signing.js')
 const { resetBlobStoreForTests, writeBlob } = await import('../src/lib/blob-store.js')
+const { auth: betterAuth } = await import('../src/auth.js')
+const { admin } = await import('../src/routes/admin.js')
 const { rateLimitByKey } = await import('../src/middleware/rate-limit.js')
 const { publishSkillPackVersion } = await import('../src/catalog/authoring.js')
 const { backfillSkillManifests, buildSkillManifest, readSkillManifest, skillFilePath } = await import('../src/catalog/skill-manifest.js')
+const { getSkillPackVersionDetail } = await import('../src/catalog/skill-pack-versions.js')
 const { zipDirectory } = await import('../src/skill-pack-ingest/index.js')
 const { SKILL_FILE_MEMBER_RPM, skillPacks } = await import('../src/routes/skill-packs.js')
 
@@ -82,6 +90,16 @@ describe('buildSkillManifest (ADR-0032)', () => {
     assert.match(await unavailable({ 'SKILL.md': SKILL, ...many }), /513 files/)
   })
 })
+
+// The gateway reads files over HTTP, from the real route. Listening first, so its env can point here.
+const api = serve({ fetch: skillPacks.fetch, port: 0 })
+await once(api, 'listening')
+process.env.API_URL = `http://127.0.0.1:${(api.address() as AddressInfo).port}`
+// Not a literal: this project's rootDir keeps tsc from following an import into the gateway.
+const gatewayModule = '../../gateway/src/mcp/org-endpoint.js'
+const { handleOrgEndpoint } = (await import(gatewayModule)) as {
+  handleOrgEndpoint: (c: Context, principal: Record<string, string | null>, serverId: string | null) => Promise<Response>
+}
 
 describe('GET /v1/skill-pack-versions/:id/file (HTTP + Postgres)', () => {
   const run = Date.now()
@@ -173,6 +191,7 @@ describe('GET /v1/skill-pack-versions/:id/file (HTTP + Postgres)', () => {
     await prisma.organization.deleteMany({ where: { id: { in: orgs } } })
     await prismaBase.blob.deleteMany({ where: { OR: [{ key: { startsWith: `test-skf-${run}/` } }, { key: { contains: organizationId } }] } })
     setMcpSigningKeyForTests(null)
+    api.close()
     await prisma.$disconnect()
   })
 
@@ -256,5 +275,84 @@ describe('GET /v1/skill-pack-versions/:id/file (HTTP + Postgres)', () => {
     assert.equal(await backfillSkillManifests(organizationId), 1)
     assert.deepEqual(await manifestOf(assigned.id), before)
     assert.equal(await backfillSkillManifests(organizationId), 0)
+  })
+  it('end to end through the gateway: an admin turns it on, a Member lists and reads, unassigning and turning it off stop it', async () => {
+    const signUp = await betterAuth.api.signUpEmail({ body: { email: `owner-${run}@skf.test`, password: 'Sup3rSecret!Pass', name: 'Owner' }, asResponse: true })
+    const cookie = signUp.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ')
+    const userId = ((await signUp.json()) as { user: { id: string } }).user.id
+    const owner = await prisma.member.create({ data: { id: `m-owner-${run}`, organizationId, userId, role: 'owner', createdAt: new Date() } })
+    await prisma.session.updateMany({ where: { userId }, data: { activeOrganizationId: organizationId } })
+    const toggle = (enabled: boolean, headers: Record<string, string> = { cookie, origin: env.adminOrigin }) =>
+      admin.request('/v1/organization-settings', { method: 'PATCH', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ skillsOverMcpEnabled: enabled }) })
+    const audits = () => prisma.auditLog.findMany({ where: { organizationId, action: 'organization.skills_over_mcp' }, orderBy: { createdAt: 'asc' } })
+
+    // The gateway's own handler, as the Member, with the principal its auth middleware would set.
+    const endpoint = new Hono().post('/', (c) =>
+      handleOrgEndpoint(c, { organizationId, memberId, deviceId: c.req.header('x-device') ?? null, oauthClientId: clientId, grantId: null }, null),
+    )
+    const rpc = async (method: string, params: object = {}, headers: Record<string, string> = {}) => {
+      const res = await endpoint.request('/', {
+        method: 'POST',
+        headers: { authorization: auth, 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-11-25', ...headers },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+      })
+      const text = await res.text()
+      return JSON.parse(text.split('\n').find((l) => l.startsWith('data: '))?.slice(6) ?? text) as { result?: any; error?: { code: number } }
+    }
+    const uri = 'skill://packs/pr-review/pr-review/SKILL.md'
+
+    try {
+      assert.equal((await toggle(true, { cookie, origin: 'https://evil.example' })).status, 403)
+      assert.equal((await toggle(false)).status, 200)
+      assert.equal((await rpc('skills/list')).error?.code, -32601, 'off: the method does not exist')
+
+      // A version published before the column existed gets its manifest when the switch goes on.
+      await prismaBase.$executeRaw`UPDATE "skillPackVersion" SET "skillManifest" = NULL WHERE id = ${assigned.id}`
+      assert.equal((await toggle(true)).status, 200)
+      let listed = await rpc('skills/list')
+      for (let i = 0; i < 50 && listed.result?.skills.length === 0; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        listed = await rpc('skills/list')
+      }
+      assert.deepEqual(listed.result.skills.map((s: { uri: string }) => s.uri), [uri])
+      assert.equal((await rpc('resources/read', { uri })).result.contents[0].text, SKILL)
+      const called = await rpc('tools/call', { name: 'read_skill', arguments: { uri: 'skill://packs/pr-review/pr-review/references/guide%20%C3%A9.md' } })
+      assert.equal(called.result.content[1].text, 'guide')
+      assert.equal((await rpc('skills/list', {}, { 'x-device': 'device-1' })).error?.code, -32601, 'a Device gets its packs from the CheckRail Agent')
+
+      const unknown = await rpc('resources/read', { uri: 'skill://packs/nope/nope/SKILL.md' })
+      await assign([])
+      const unassigned = await rpc('resources/read', { uri })
+      assert.equal(unassigned.error?.code, -32602)
+      assert.equal(unknown.error?.code, -32602)
+      assert.deepEqual((await rpc('skills/list')).result.skills, [])
+      await assign([{ skillPackId: 'pr-review', version: 1 }])
+
+      assert.equal((await toggle(false)).status, 200)
+      assert.equal((await rpc('skills/list')).error?.code, -32601)
+      assert.equal((await toggle(false)).status, 200)
+      assert.deepEqual((await audits()).slice(-2).map((a) => a.metadata), [{ enabled: true }, { enabled: false }], 'one entry per change, none for a repeat')
+
+      await prisma.member.update({ where: { id: owner.id }, data: { role: 'member' } })
+      assert.equal((await toggle(true)).status, 403, 'admins only')
+
+      const events = await prisma.invocationEvent.findMany({ where: { organizationId, mcpServerId: 'skillpacks' } })
+      assert.deepEqual(events.map((e) => [e.memberId, e.toolName, e.status]), Array(2).fill([memberId, 'pr-review@v1', 'ok']))
+    } finally {
+      await prisma.invocationEvent.deleteMany({ where: { organizationId } })
+      await prisma.session.deleteMany({ where: { userId } })
+      await prisma.member.deleteMany({ where: { userId } })
+      await prisma.user.deleteMany({ where: { id: userId } })
+    }
+  })
+
+  it('tells reviewers why a published version is not available over MCP', async () => {
+    const bad = await version(organizationId, 'no-description', 'approved', await zipOf({ 'SKILL.md': '---\nname: no-description\n---\n' }))
+    assert.equal((await getSkillPackVersionDetail(organizationId, bad.id))!.notAvailableOverMcp, null, 'only once published')
+    await publishSkillPackVersion({ organizationId, memberId }, bad.id)
+    assert.match((await getSkillPackVersionDetail(organizationId, bad.id))!.notAvailableOverMcp!, /description/)
+    await prismaBase.$executeRaw`UPDATE "skillPackVersion" SET "skillManifest" = NULL WHERE id = ${assigned.id}`
+    assert.equal((await getSkillPackVersionDetail(organizationId, assigned.id))!.notAvailableOverMcp, null)
+    assert.equal(await backfillSkillManifests(organizationId), 0, 'opening the page computed it')
   })
 })
