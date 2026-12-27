@@ -1,10 +1,11 @@
-export { buildPackArchiveFromDir, buildPackArchiveFromZipBytes, diffTrees, listZipEntries, listZipFileInfo, parseUnzipListOutput, readZipTextEntries, zipDirectory, type ZipFileInfo } from './archive.js'
+export { buildPackArchiveFromDir, buildPackArchiveFromZipBytes, diffTrees, listZipEntries, listZipFileInfo, parseUnzipListOutput, readZipFiles, readZipTextEntries, zipDirectory, type ZipFileInfo } from './archive.js'
 export { assertAllowedGitRepoUrl, assertSafeGitRef } from './git-url.js'
 export { findSkillPackRoot } from './find-skill-root.js'
 export { GitCloneError, ingestFromGit, withGitClone, type GitSourceRef } from './git-clone.js'
 export { listRepoSkills, planDependencyClosure, type ClosurePlan, type RepoSkill } from './dependencies.js'
 export {
   detectSkillMentions,
+  parseFrontmatter,
   parseSkillMeta,
   resolveDependencies,
   skillMetaWarnings,

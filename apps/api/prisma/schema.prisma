@@ -343,6 +343,8 @@ model OrganizationSettings {
   memberApiKeysEnabled        Boolean      @default(false)
   /// Longest expiry a Member may pick, in days. Null = no cap, so "never expires" is allowed.
   memberApiKeyMaxDays         Int?         @default(90)
+  /// ADR-0032: the Org endpoint also serves the SkillPacks assigned to a Member. Off by default.
+  skillsOverMcpEnabled        Boolean      @default(false)
   /// Company domain named at sign-up. Reserves nothing until verified by DNS TXT;
   /// an unverified claim is released when the trial period has passed.
   domain                      String?
@@ -949,6 +951,9 @@ model SkillPackVersion {
   createdByMemberId    String?
   /// Every member who authored or edited this draft version (four-eyes integrity).
   contributorMemberIds String[]        @default([])
+  /// Skills over MCP (ADR-0032), set at publish: `{ skill }` (the entry served: frontmatter, file digests
+  /// and sizes) or `{ unavailable }` (why it cannot be served). Null = not computed yet, so not served.
+  skillManifest        Json?
   publishedAt          DateTime?
   createdAt            DateTime        @default(now())
   reviewRequests       ReviewRequest[]

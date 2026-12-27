@@ -86,6 +86,21 @@ export interface ZipFileInfo {
 const ZIP_HOST_UNIX = 3
 const ZIP_HOST_OSX = 19
 
+const UTF8_NAME_FLAG = 0x800
+
+/**
+ * `zip` stores a UTF-8 name as it is without setting the flag that says so, and yauzl then reads it as
+ * cp437 (`é` → `├⌐`). A name that is not valid UTF-8 stays as yauzl read it.
+ */
+function utf8NameOf(entry: yauzl.Entry): string {
+  if (entry.generalPurposeBitFlag & UTF8_NAME_FLAG) return entry.fileName
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(entry.fileNameRaw)
+  } catch {
+    return entry.fileName
+  }
+}
+
 /**
  * Pure-JS reads for the review risk report. Entry names are used literally —
  * no `unzip` CLI, so no locale/date-format output parsing and no wildcard
@@ -99,6 +114,7 @@ async function withZipEntries(
   try {
     for await (const entry of zip.eachEntry()) {
       if (entry.fileName.endsWith('/')) continue
+      entry.fileName = utf8NameOf(entry)
       await onEntry(zip, entry)
     }
   } finally {
@@ -158,6 +174,18 @@ export async function readZipTextEntries(
     texts.set(entry.fileName, Buffer.concat(chunks).subarray(0, maxBytes).toString('utf8'))
   })
   return texts
+}
+
+/** Whole files by path, unpacked bytes: every entry, or only `path`. The caller bounds the total size. */
+export async function readZipFiles(bytes: Buffer, path?: string): Promise<Map<string, Buffer>> {
+  const files = new Map<string, Buffer>()
+  await withZipEntries(bytes, async (zip, entry) => {
+    if (isUnsafeEntryName(entry.fileName) || (path !== undefined && entry.fileName !== path)) return
+    const chunks: Buffer[] = []
+    for await (const chunk of (await zip.openReadStreamPromise(entry)) as AsyncIterable<Buffer>) chunks.push(chunk)
+    files.set(entry.fileName, Buffer.concat(chunks))
+  })
+  return files
 }
 
 export async function buildPackArchiveFromDir(srcDir: string): Promise<PackArchive> {

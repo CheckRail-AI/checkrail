@@ -85,6 +85,7 @@ Not lazy about: input validation at trust boundaries, error handling that preven
    - [0026](./docs/adr/0026-open-source-and-free-self-host.md) — open source under AGPL-3.0 (schema/adapters MIT); free self-host with no license or seat limit
    - [0027](./docs/adr/0027-hosted-connectors.md) — hosted connectors: CheckRail serves vetted stdio-only MCP servers from a separate stateless service
    - [0029](./docs/adr/0029-passwordless-sign-in.md) — no passwords: email links, Google or SSO; an admin issues links where there is no email; colleagues join by verified domain
+   - [0032](./docs/adr/0032-skills-over-mcp-on-the-org-endpoint.md) — Skills over MCP: an admin can have the Org endpoint serve assigned SkillPacks, off by default
 
 ---
 
@@ -265,6 +266,7 @@ Do not violate these without an ADR update:
 - **Platform adapters** inject `NativePathsContent` (parsed JSON + skill slug lists); callers (desktop agent or tests) own I/O.
 - **Org MCP** renders through proxy URLs (`cloud_gateway` or `local_proxy`), stdio included (tunnelled to the device in cloud mode); per-server `proxy: false` (http/sse only) preserves the direct URL and is flagged high in the risk report.
 - **SkillPacks** are versioned directory trees referenced by Bundles — not embedded in manifest YAML. Sync target: `.cursor/skills/{slug}/` (Cursor rules in `.cursor/rules` are not SkillPacks).
+- **Skills over MCP** is an admin opt-in per organization: the aggregated Org endpoint serves only published SkillPack versions assigned to the Member through a Bundle, and only the API reads SkillPack storage ([ADR-0032](./docs/adr/0032-skills-over-mcp-on-the-org-endpoint.md)).
 - **SkillPack dependencies** are closed at the Bundle: a manifest is invalid unless every skill a referenced version invokes is provided by another `skillPackRef`. Sync never auto-adds packs the reviewer did not see ([ADR-0016](./docs/adr/0016-skill-pack-dependencies.md)).
 - **Secrets**: static secrets (device refresh tokens, `${KEYCHAIN:…}` MCP credentials) live in the device OS keychain only ([ADR-0003](./docs/adr/0003-secrets-in-device-keychain-only.md)). Per-member OAuth tokens for third-party MCP servers are the one exception: the credential broker holds them, envelope-encrypted per org ([ADR-0020](./docs/adr/0020-upstream-credential-broker.md)). No secret or token value ever appears in the repo, logs, API responses, or AuditLog metadata.
 - **A Device is not required**: hosted Agent Clients reach remote MCP servers through the gateway's Org endpoint, member-scoped by MCP OAuth and limited to allowlisted clients ([ADR-0019](./docs/adr/0019-org-endpoint-for-hosted-agent-clients.md)). Single managed configuration still governs every enrolled Device.
