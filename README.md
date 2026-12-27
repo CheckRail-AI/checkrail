@@ -41,7 +41,7 @@
 </p>
 
 <p align="center">
-  <em>Control plane overview: AI tools → CheckRail policy &amp; credential broker → Connectors · <a href="https://youtu.be/K4K9YHUfV-A">Watch walkthrough on YouTube →</a></em>
+  <em>Control plane overview: AI tools → CheckRail policy &amp; credential broker → Connectors · <a href="https://youtu.be/K4K9YHUfV-A">Watch walkthrough on YouTube →</a> · <a href="./assets/checkrail-local-walkthrough.mp4">Video file (MP4, 4 min)</a></em>
 </p>
 
 <details>
