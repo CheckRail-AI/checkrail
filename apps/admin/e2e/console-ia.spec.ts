@@ -16,6 +16,8 @@ test.describe('console (the Agent Identity design)', () => {
     await nav.getByRole('link', { name: 'AI tools', exact: true }).click()
     await expect(page.getByText('1 · Your CheckRail connector URL', { exact: true })).toBeVisible()
     await page.getByRole('heading', { name: '2 · Pick the AI tool' }).waitFor()
+    // Its two default entries (Client Target and hosted callback) share one tile.
+    await expect(page.getByRole('button', { name: /^Antigravity/ })).toHaveCount(1)
     await page.getByRole('button', { name: /^Cursor/ }).click()
     await expect(page.getByRole('heading', { name: 'Cursor' })).toBeVisible()
     await expect(page.getByLabel('Connector URL', { exact: true })).toBeVisible()
