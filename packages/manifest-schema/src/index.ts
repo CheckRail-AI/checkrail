@@ -253,6 +253,8 @@ export const MAX_MANIFEST_BYTES = 128 * 1024;
 export const MANIFEST_API_VERSION = "checkrail/v1";
 /** CheckRail's own MCP server on the Org endpoint (ADR-0023); Bundles and Connectors may not take it. */
 export const RESERVED_MCP_SERVER_ID = "checkrail";
+/** SkillPack reads in usage records (ADR-0032). Not a server: no Bundle server or Connector may take the id. */
+export const SKILL_PACKS_SERVER_ID = "skillpacks";
 
 /**
  * A stored manifest carries a schema id this build does not read — typically
@@ -489,11 +491,11 @@ export async function validateBundle(
     const id = entryId(server);
     // ADR-0023: the Org endpoint serves CheckRail's own tools as `checkrail`. The seeded CheckRail
     // Admins bundle keeps the id for its direct (`proxy: false`) entry, which the Org endpoint skips.
-    if (id === RESERVED_MCP_SERVER_ID && (isConnectorRef(server) || server.proxy !== false)) {
+    if (id === SKILL_PACKS_SERVER_ID || (id === RESERVED_MCP_SERVER_ID && (isConnectorRef(server) || server.proxy !== false))) {
       issues.push({
         code: "reserved_mcp_server_id",
         path: `/spec/mcpServers/${i}/${isConnectorRef(server) ? "connectorRef" : "id"}`,
-        message: `"${id}" is reserved for CheckRail's own MCP server; pick another id`,
+        message: `"${id}" is reserved for CheckRail; pick another id`,
       });
     }
     const firstIndex = seenIds.get(id);

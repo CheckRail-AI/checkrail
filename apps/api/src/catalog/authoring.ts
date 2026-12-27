@@ -9,6 +9,7 @@ import { copyBlob, publishedBlobKey } from '../lib/blob-store.js'
 import { buildPackArchiveFromDir } from '../skill-pack-ingest/index.js'
 import { findPackByRef, makeSkillPackResolver } from './skill-pack-resolver.js'
 import { loadDependencyLookup, planDependencyReviews } from './skill-pack-review.js'
+import { skillManifestFor } from './skill-manifest.js'
 import { createDraftVersion, dependencyList, draftMetaFor } from './skill-pack-store.js'
 import { ensureSkillMeta, loadPackVersionForOrg } from './skill-pack-versions.js'
 
@@ -295,7 +296,12 @@ export async function publishSkillPackVersion(actor: Actor, versionId: string) {
   await copyBlob(version.blobKey, publishedKey)
   const published = await prisma.skillPackVersion.update({
     where: { id: version.id },
-    data: { status: 'published', publishedAt: new Date(), blobKey: publishedKey },
+    data: {
+      status: 'published',
+      publishedAt: new Date(),
+      blobKey: publishedKey,
+      skillManifest: await skillManifestFor({ ...version, blobKey: publishedKey }),
+    },
   })
   await actorAudit(actor, {
     action: 'skill_pack_version.publish',

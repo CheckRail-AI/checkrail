@@ -61,7 +61,7 @@ after(async () => {
   await prisma.$disconnect()
 })
 
-describe('bundle rollout (ADR-0032)', () => {
+describe('bundle rollout (ADR-0033)', () => {
   it('carries the audience from draft to live, publishing and assigning in one step', async () => {
     const bundle = await newBundle('one-step')
     const v1 = await approvedVersion(bundle.id)

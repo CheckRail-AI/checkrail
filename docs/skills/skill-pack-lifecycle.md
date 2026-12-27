@@ -88,7 +88,7 @@ Same queue as MCP bundles, separate item type:
 
 Reject → version stays draft; approve → eligible to publish.
 
-A skill rarely needs its own review. Added to a Bundle, straight from the Marketplace or from Skill packs, a draft version is reviewed with that Bundle and published when the Bundle goes live ([ADR-0032](../adr/0032-one-flow-for-bundles.md)).
+A skill rarely needs its own review. Added to a Bundle, straight from the Marketplace or from Skill packs, a draft version is reviewed with that Bundle and published when the Bundle goes live ([ADR-0033](../adr/0033-one-flow-for-bundles.md)).
 
 ---
 
@@ -179,6 +179,24 @@ Each adapter maps a extracted pack root to native layout, e.g.:
 Cursor also reads `~/.claude/skills`; managed materialization still writes `.cursor/skills` so each Client Target owns its own tree.
 
 **Atomic install:** extract to `{dest}.staging` → validate `SKILL.md` exists → rename → remove old version directory.
+
+---
+
+## Skills over MCP: SkillPacks without a laptop
+
+An admin can have the Org endpoint serve SkillPacks to connected AI tools ([ADR-0032](../adr/0032-skills-over-mcp-on-the-org-endpoint.md)). It is off by default: **Settings → General → Serve SkillPacks to connected AI tools**. A Member then gets the published versions assigned to them through Bundles, the same ones a Device would, with nothing installed. Which AI tools can use them is in [connect-agent-client.md](../mcp/connect-agent-client.md#skillpacks-in-your-ai-tool).
+
+A version must meet MCP's rules to be served:
+
+| Rule | Limit |
+|------|-------|
+| Files | 512, including `SKILL.md` |
+| Unpacked size | 16 MiB |
+| `SKILL.md` frontmatter | A `name` in lowercase letters, digits and hyphens, and a `description`. No YAML anchors or tags |
+
+These are tighter than the upload limits, so a version can be fine for laptops and still not be served. Its page then says **Not available over MCP**, with the reason. To fix it, publish a new version.
+
+A change of assignment, or turning the setting off, applies to the next request. An AI tool may keep a copy of what it already loaded.
 
 ---
 

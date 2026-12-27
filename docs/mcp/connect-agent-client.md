@@ -31,6 +31,19 @@ Servers that act as each person in another service (GitHub, Atlassian, Slack) ne
 
 Owners, admins, editors and security reviewers also get **CheckRail's own tools** in the same connector, named `checkrail__…` and limited by role as described below ([ADR-0023](../adr/0023-semantik-admin-tools-on-the-org-endpoint.md)). The Member does not need to accept anything extra, and a role change applies on the next call. They share the chat with your other connectors, so a GitHub issue or Slack message could try to steer them: writes are still drafts that ask you first, and to keep them out of one AI tool, deny **CheckRail (admin tools)** for it under Policies. Prompts (`import-my-setup`, …) are served only by the direct URL below.
 
+### SkillPacks in your AI tool
+
+When an admin turns on **Serve SkillPacks to connected AI tools** (Settings → General), the same connector also gives you the SkillPacks assigned to you ([ADR-0032](../adr/0032-skills-over-mcp-on-the-org-endpoint.md)). AI tools get them in one of two ways:
+
+| Your AI tool | How skills arrive |
+|---|---|
+| Supports the MCP Skills extension: Claude (web), Claude Code, VS Code (Copilot), OpenCode, MCP Inspector | The AI tool lists the skills itself, under its own skills or resources |
+| Does not yet: Cursor, Claude Desktop, Microsoft 365 Copilot and others | Through two tools, `list_skills` and `read_skill`. Ask "which skills do I have?" to start |
+
+ChatGPT's support is partial. Support changes quickly: MCP keeps the [current list](https://modelcontextprotocol.io/extensions/client-matrix). Every AI tool sees the two tools, including those that load skills themselves.
+
+To check a connection by hand, open [MCP Inspector](https://github.com/modelcontextprotocol/inspector) (`npx @modelcontextprotocol/inspector`), choose **Streamable HTTP**, enter the Org endpoint URL and connect. An admin approves **MCP Inspector** on the **AI tools** page the first time. The **Skills** tab then lists each SkillPack as `skill://packs/…/SKILL.md`, and `list_skills` and `read_skill` are under **Tools**. Single-server URLs (`/mcp/<serverId>`) serve no skills.
+
 Only remote servers are served. Servers that run on a laptop (stdio) or use credentials from its keychain need the desktop agent; the AI tool is told which ones are missing. The aggregated list is capped at 100 tools. Each call shows up in **Activity** with the member and the AI tool, and an admin revokes a connection on the **AI tools** page. Deactivating a member stops every connection on its next call.
 
 ---
@@ -103,7 +116,7 @@ Add this to `~/.gemini/settings.json`, then run `/mcp auth checkrail` in the CLI
 
 ## Or: get it on every admin's laptop
 
-Each organization starts with a **CheckRail Admins** bundle. It contains this MCP server and the `authoring-checkrail-bundles` skill, and it is already approved. Publish it and assign it to the **CheckRail Admins** team, from Bundles. The desktop agent then installs it into every supported tool for everyone on that team, and each person signs in once.
+Each organization starts with a **CheckRail Admins** bundle. It contains this MCP server and the `authoring-checkrail-bundles` skill, and it is already approved. Put it live from **Bundles** → **Go live**: the **CheckRail Admins** team is already chosen. The desktop agent then installs it into every supported tool for everyone on that team, and each person signs in once.
 
 ## What the permissions mean
 

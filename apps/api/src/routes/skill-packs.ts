@@ -11,6 +11,7 @@ import {
   withAuthoring,
 } from '../catalog/authoring.js'
 import { listSkillPacks } from '../catalog/queries.js'
+import { readSkillFile } from '../catalog/skill-manifest.js'
 import {
   ensureSkillMeta,
   getSkillPackVersionDetail,
@@ -38,7 +39,7 @@ import {
   findVersionByHash,
 } from '../catalog/skill-pack-store.js'
 import { requireDevice } from '../middleware/device.js'
-import { rateLimit, rateLimitByKey } from '../middleware/rate-limit.js'
+import { clientIp, rateLimit, rateLimitByKey } from '../middleware/rate-limit.js'
 import { requireMember, requireAnyProductRole, requireProductRole } from '../middleware/session.js'
 import { GitConcurrencyLimitError } from '../skill-pack-ingest/git-clone.js'
 import { GitUrlError } from '../skill-pack-ingest/git-url.js'
@@ -60,6 +61,7 @@ import {
   loadMemberSyncState,
   memberEntitledToSkillPackVersion,
 } from '../sync/member-sync.js'
+import { authenticateOrgEndpointMember } from './checkrail-mcp.js'
 
 export const skillPacks = new Hono()
 
@@ -786,5 +788,61 @@ skillPacks.get('/v1/skill-pack-versions/:id/download', requireDevice(), async (c
     'Content-Type': 'application/zip',
     'Content-Length': String(bytes.length),
     'Cache-Control': 'private, max-age=60',
+  })
+})
+
+// --- One file, for the gateway's Org endpoint (ADR-0032) ------------------------
+
+export const SKILL_FILE_MEMBER_RPM = 300
+const SKILL_FILE_FAILED_AUTH_IP_RPM = 60
+
+/**
+ * The gateway fetches one file of an assigned SkillPack with the Member's own Org endpoint token.
+ * Everything the Member may not read answers the same 404, so ids and paths cannot be probed.
+ * ponytail: each read opens the whole archive (a servable pack unpacks to 16 MiB at most). Upgrade
+ * path: a small LRU keyed by contentHash, if reads show up in measurements.
+ */
+skillPacks.get('/v1/skill-pack-versions/:id/file', async (c) => {
+  const limited = (retryAfterSec: number) => c.json({ error: 'rate_limited' }, 429, { 'Retry-After': String(retryAfterSec) })
+  // Every Member arrives from the gateway's one address, so failed sign-ins there must never hold up a valid token.
+  const principal = await authenticateOrgEndpointMember(c.req.header('authorization'))
+  const verdict = principal
+    ? rateLimitByKey({ windowMs: 60_000, max: SKILL_FILE_MEMBER_RPM, key: `skill-file:member:${principal.memberId}` })
+    : rateLimitByKey({ windowMs: 60_000, max: SKILL_FILE_FAILED_AUTH_IP_RPM, key: `skill-file:unauth-ip:${clientIp(c) ?? 'unknown'}` })
+  if (!verdict.allowed) return limited(verdict.retryAfterSec)
+  if (!principal) return c.json({ error: 'unauthorized' }, 401)
+
+  const notFound = () => c.json({ error: 'not_found' }, 404)
+  const { organizationId, memberId } = principal
+  const [settings, version, syncState] = await Promise.all([
+    prisma.organizationSettings.findUnique({ where: { organizationId }, select: { skillsOverMcpEnabled: true } }),
+    prisma.skillPackVersion.findUnique({
+      where: { id: c.req.param('id') },
+      omit: { skillManifest: false },
+      include: { skillPack: { select: { id: true, slug: true, organizationId: true } } },
+    }),
+    loadMemberSyncState(organizationId, memberId),
+  ])
+  if (
+    !settings?.skillsOverMcpEnabled ||
+    !version ||
+    version.status !== 'published' ||
+    version.skillPack.organizationId !== organizationId ||
+    !syncState ||
+    !memberEntitledToSkillPackVersion(syncState.mergedManifest, version.skillPack, version.version)
+  ) {
+    return notFound()
+  }
+
+  const file = await readSkillFile(version, c.req.query('path') ?? '')
+  if (file.kind === 'not_found') return notFound()
+  if (file.kind === 'digest_mismatch') {
+    console.error(`[skill-packs] ${version.id}: stored archive does not match its published digests`)
+    return c.json({ error: 'digest_mismatch' }, 500)
+  }
+  return c.body(new Uint8Array(file.bytes), 200, {
+    'Content-Type': 'application/octet-stream',
+    'Cache-Control': 'private, no-store',
+    'X-Content-Type-Options': 'nosniff',
   })
 })

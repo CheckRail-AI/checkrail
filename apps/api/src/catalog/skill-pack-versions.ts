@@ -13,6 +13,7 @@ import {
   safeUnzipToDirectory,
   SKILL_MD,
 } from '../skill-pack-ingest/index.js'
+import { skillUnavailableReason } from './skill-manifest.js'
 import { catalogSkillNames, dependencyList } from './skill-pack-store.js'
 
 // SkillPack version reads shared by the admin REST routes and the CheckRail MCP Server.
@@ -144,6 +145,8 @@ export async function getSkillPackVersionDetail(organizationId: string, id: stri
     /** SKILL.md mentions not stored as dependencies (unresolved, or removed by an editor). */
     unresolvedMentions: mentions.filter((m) => !dependencies.includes(m)),
     canImportDependencies: Boolean(sourceRef?.gitUrl),
+    /** Why Skills over MCP cannot serve this published version (ADR-0032), or null. */
+    notAvailableOverMcp: await skillUnavailableReason(version),
   }
 }
 

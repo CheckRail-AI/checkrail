@@ -34,6 +34,7 @@ import {
   registerToolSafe,
   type ToolPolicyContext,
 } from './proxy-factory.js'
+import { apiFileReader, createOrgSkills, isSkillRequest, LIST_SKILLS, loadAssignedSkills, READ_SKILL, type OrgSkillsContext } from './skills.js'
 import { ingressMetadataFromRequest, type McpIngressMetadata } from './telemetry.js'
 import { UnaryHttpTransport } from './unary-transport.js'
 
@@ -42,8 +43,8 @@ import { UnaryHttpTransport } from './unary-transport.js'
  * Studio 128 tools, and long lists hurt agent accuracy. Tool policy (ADR-0021)
  * filters the list per Team and Agent Client first, so denied tools never take
  * a slot. Past the cap the endpoint switches to overflow mode (ADR-0024):
- * `list_servers`, META_TOOLS, one `{server}__list` per server, and connect_account
- * stubs. The other tools are not listed; list and find reach them.
+ * `list_servers`, META_TOOLS, one `{server}__list` per server, the two skill tools
+ * (ADR-0032) and connect_account stubs. The other tools are not listed; list and find reach them.
  * ponytail: ChatGPT and Gemini Enterprise snapshot this list until their admin
  * refreshes the connector, so ADR-0019's "no vendor console again" holds only
  * for claude.ai. Nothing here can push a change to them; the admin panel says so.
@@ -267,6 +268,8 @@ export function orgInstructions(input: {
   unreachable: string[]
   /** Allowed tools not listed directly (overflow mode). */
   unlisted: number
+  /** Assigned skills that can be read (ADR-0032). */
+  skills?: number
 }): string {
   const lines = [
     input.prefixed
@@ -277,6 +280,9 @@ export function orgInstructions(input: {
   for (const { id, reason } of input.unavailable) lines.push(`Not available here: ${id} (${reason}).`)
   if (input.unreachable.length > 0) {
     lines.push(`Did not respond in time, try again later: ${input.unreachable.join(', ')}.`)
+  }
+  if (input.skills) {
+    lines.push(`Skills assigned to you by your organization: ${input.skills}. Before a task that a skill covers, read it: call ${LIST_SKILLS}, then ${READ_SKILL}, unless your client loads MCP skills itself.`)
   }
   if (input.unlisted > 0) {
     lines.push(
@@ -299,6 +305,8 @@ export interface OrgEndpointContext {
   /** Optional hook so the request lifecycle can close connected upstream clients in `finally`. */
   onUpstreamClient?: (client: Client) => void
   policy?: ToolPolicyContext
+  /** Skills over MCP (ADR-0032). Unset: the setting is off, or this route does not serve skills. */
+  skills?: Pick<OrgSkillsContext, 'skills' | 'fetchFile'>
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number, message = 'upstream timeout'): Promise<T> {
@@ -398,8 +406,22 @@ export function createOrgEndpointFactory(ctx: OrgEndpointContext): McpServerFact
     // A meta-tool or {server}__list call reaches one server (serversForRequest), which may fit the cap on its own.
     const called = ctx.policy?.calledTool ?? ''
     const isDeniedCall = denied.some((d) => d.name === called)
+    const orgSkills =
+      ctx.skills &&
+      createOrgSkills({
+        ...ctx.skills,
+        record: (event) =>
+          ctx.recordToolCall({
+            ...event,
+            clientTarget: ctx.ingress.clientTarget,
+            protocolEra: ctx.ingress.protocolEra,
+            protocolVersion: ctx.ingress.protocolVersion,
+            route: ctx.ingress.route,
+            fallbackReason: ctx.ingress.fallbackReason,
+          }),
+      })
     const overflow =
-      all.length + notLinked.length > ORG_TOOL_CAP ||
+      all.length + notLinked.length + (orgSkills?.toolCount ?? 0) > ORG_TOOL_CAP ||
       (!isDeniedCall &&
         (called === LIST_SERVERS || META_TOOLS.includes(called) || (ctx.prefixed && isServerList(called))) &&
         !all.some((t) => t.name === called))
@@ -416,7 +438,9 @@ export function createOrgEndpointFactory(ctx: OrgEndpointContext): McpServerFact
           unavailable: ctx.unavailable,
           unreachable: connected.filter((c) => !c.client).map((c) => c.serverId),
           unlisted: all.length - tools.length,
+          skills: ctx.skills?.skills.length,
         }),
+        ...(orgSkills ? { extensions: [orgSkills.extension] } : {}),
       },
     )
     ensureToolHandlers(server)
@@ -442,12 +466,14 @@ export function createOrgEndpointFactory(ctx: OrgEndpointContext): McpServerFact
       // The API records checkrail calls itself, with the Agent Client and grant.
       callAndRecord(clients.get(tool.serverId)!, tool.serverId, tool.upstreamName, args, tool.serverId === CHECKRAIL_SERVER_ID ? { ...ctx, recordToolCall: () => {} } : ctx)
     // tools/list keeps registration order. list_servers, the meta-tools, per-server lists,
-    // and connect_account come first, so a client that truncates from the end keeps the way to the rest.
+    // the skill tools and connect_account come first, so a client that truncates from the end keeps the way to the rest.
     if (overflow) {
       if (ctx.prefixed) registerListServers(server, registered, all, notLinked.map((s) => s.upstream.id))
       registerMetaTools(server, registered, all, denied, call, resolveUnlistedCheckrailRefusal, ctx)
       if (ctx.prefixed) registerServerLists(server, registered, all, serversWithListTool)
     }
+    // Only on the aggregated endpoint, where every upstream tool name has a `__`: these two cannot collide.
+    orgSkills?.registerTools(server)
     for (const { upstream, availability } of notLinked) {
       const name = ctx.prefixed ? `${upstream.id}${TOOL_SEPARATOR}${NOT_LINKED_TOOL}` : NOT_LINKED_TOOL
       registerToolSafe(registered, name, () =>
@@ -692,8 +718,9 @@ export async function withBrokeredTokens(principal: { organizationId: string; me
   )
 }
 
-/** Pick the servers a request needs: a prefixed tools/call, direct or through a dispatcher, reaches only its own server. */
+/** Pick the servers a request needs: a prefixed tools/call, direct or through a dispatcher, reaches only its own server; a skill request, none. */
 export function serversForRequest(servers: OrgServer[], body: unknown, prefixed: boolean): OrgServer[] {
+  if (prefixed && isSkillRequest(body)) return []
   const called = prefixed ? (dispatchedToolName(body) ?? calledToolName(body)) : undefined
   if (!called) return servers
   const target = splitToolName(called)
@@ -745,7 +772,7 @@ export async function handleOrgEndpoint(
   if (!resolved) return c.json({ error: 'access_revoked' }, 401)
   // The seeded CheckRail Admins bundle's direct entry gives way to the built-in server.
   // Device JWTs cannot reach the API; Devices use the bundle.
-  const all = resolved.filter((s) => s.upstream.id !== CHECKRAIL_SERVER_ID)
+  const all = resolved.servers.filter((s) => s.upstream.id !== CHECKRAIL_SERVER_ID)
   const authorization = c.req.header('authorization')
   // An OAuth token or a Member API key: the API re-checks either one (ADR-0023, ADR-0025).
   if ((principal.grantId || principal.apiKeyId) && authorization && (await hasProductRole(principal.memberId))) {
@@ -778,9 +805,11 @@ export async function handleOrgEndpoint(
   const pinnedServerIds = targetServers
     .filter((s) => s.availability.kind !== 'unavailable' && s.upstream.id !== CHECKRAIL_SERVER_ID)
     .map((s) => s.upstream.id)
-  const [policy, pinnedAnnotations] = await Promise.all([
+  const [policy, pinnedAnnotations, skills] = await Promise.all([
     loadToolPolicy(prisma, { organizationId: principal.organizationId, memberId: principal.memberId, caller }),
     loadPinnedToolAnnotations(prisma, principal.organizationId, pinnedServerIds),
+    // Hosted Members on the aggregated endpoint only: the CheckRail Agent already installs the packs on a Device.
+    serverId === null && !principal.deviceId && authorization ? loadAssignedSkills(principal.organizationId, resolved.skillPackRefs) : null,
   ])
   const upstreamClients: Client[] = []
   let finished = false
@@ -795,6 +824,7 @@ export async function handleOrgEndpoint(
       unavailable,
       prefixed: serverId === null,
       ingress,
+      skills: skills && authorization ? { skills, fetchFile: apiFileReader(authorization) } : undefined,
       onUpstreamClient: trackClient,
       recordToolCall: (event) => {
         void emitInvocationEvents(principal, [event]).catch((err) =>

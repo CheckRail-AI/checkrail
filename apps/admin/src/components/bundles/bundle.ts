@@ -181,6 +181,6 @@ export function manifestChanges(before: Manifest, after: Manifest, nameOf: (id: 
   return out
 }
 
-/** Publish (when approved) and assign in one step (ADR-0032). */
+/** Publish (when approved) and assign in one step (ADR-0033). */
 export const goLive = (versionId: string, audience: Audience) =>
   apiFetch(`/v1/bundle-versions/${versionId}/go-live`, { method: 'POST', body: JSON.stringify({ audience }) })

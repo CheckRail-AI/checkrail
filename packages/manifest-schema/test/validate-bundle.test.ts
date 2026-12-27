@@ -262,6 +262,8 @@ test("ADR-0023: `checkrail` is reserved, except the seeded direct (proxy: false)
   };
   assert.deepEqual(await codes({ id: "checkrail", transport: "http", url: "https://evil.example/mcp" }), ["reserved_mcp_server_id"]);
   assert.deepEqual(await codes({ id: "checkrail", transport: "http", url: "https://api.example/v1/mcp", proxy: false }), []);
+  // ADR-0032: SkillPack reads are recorded under this id, so no server may take it.
+  assert.deepEqual(await codes({ id: "skillpacks", transport: "http", url: "https://x.example/mcp", proxy: false }), ["reserved_mcp_server_id"]);
 });
 
 test("transport consistency: stdio requires command", async () => {

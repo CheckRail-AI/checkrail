@@ -61,7 +61,7 @@ type Pick = {
 }
 
 /**
- * Building a Bundle, start to finish: what's in it → who gets it → check and send (ADR-0032).
+ * Building a Bundle, start to finish: what's in it → who gets it → check and send (ADR-0033).
  * The draft is saved each time a step is finished, so leaving halfway keeps the work. A skill or
  * connector picked from the Marketplace is added to the org on the spot.
  */

@@ -3,7 +3,7 @@ import { prisma } from '../db.js'
 import type { Prisma } from '../generated/client.js'
 import { actorAudit, AuthoringError, publishBundleVersion, type Actor } from './authoring.js'
 
-// Who gets a Bundle, and putting a version live for them (ADR-0032). REST only: an
+// Who gets a Bundle, and putting a version live for them (ADR-0033). REST only: an
 // Agent Client never publishes or assigns, so nothing here may become an MCP tool (ADR-0014).
 
 export const audienceInput = z

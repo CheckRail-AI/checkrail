@@ -61,7 +61,7 @@ sequenceDiagram
    - Domain `acme.com` → auto-join Organization on first SSO login (`organizationProvisioning`)
 4. **SCIM is not implemented**. Deprovision today means deactivating the Member (`member.active = false`), by hand or via the API.
 5. An editor builds a **Bundle** in Admin → Bundles → New bundle: picks skills and connectors, chooses which **Teams** get it, and sends it for security review.
-6. Once it is approved, an admin clicks **Go live**, which publishes it and creates its **SyncAssignments** in one step ([ADR-0032](../adr/0032-one-flow-for-bundles.md)).
+6. Once it is approved, an admin clicks **Go live**, which publishes it and creates its **SyncAssignments** in one step ([ADR-0033](../adr/0033-one-flow-for-bundles.md)).
 
 ---
 

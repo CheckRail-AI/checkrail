@@ -54,7 +54,7 @@ export async function listBundles(organizationId: string, includeArchived = fals
         assignmentCount: count,
         assignmentLabel: formatAssignmentCount(count, items),
         assignments: items,
-        /** Who it is meant for (ADR-0032); `assignments` says who has it. */
+        /** Who it is meant for (ADR-0033); `assignments` says who has it. */
         plannedFor: plan?.allMembers
           ? ['All members']
           : (plan?.teamIds ?? []).flatMap((id) => teamNames.get(id) ?? []),

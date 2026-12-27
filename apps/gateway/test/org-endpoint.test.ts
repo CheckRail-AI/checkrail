@@ -1078,3 +1078,187 @@ test('$ref inlining covers a realistic multi-upstream catalog within the request
   assert.equal(out.length, 960)
   assert.equal(out.filter((t) => JSON.stringify(t.inputSchema).includes('$ref')).length, 0, 'every $ref is inlined')
 })
+
+// --- Skills over MCP (ADR-0032) -------------------------------------------------
+
+const { skillEntry } = await import('@modelcontextprotocol/server/ext/skills')
+const { pickPackVersions } = await import('../src/mcp/skills.js')
+const LATEST_LEGACY = '2025-11-25'
+const MODERN = '2026-07-28'
+
+/** One request at a given protocol version, answered as the client would see it. */
+async function rpcAt(version: string, factory: ReturnType<typeof createOrgEndpointFactory>, method: string, params: Record<string, unknown> = {}) {
+  const modern = version === MODERN
+  const handler = createMcpHandler(factory, { legacy: 'stateless' })
+  const response = await handler.fetch(
+    new Request('http://gw/org/acme/mcp', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        'mcp-protocol-version': version,
+        ...(modern ? { 'mcp-method': method } : {}),
+        ...(modern && (params.uri ?? params.name) ? { 'mcp-name': String(params.uri ?? params.name) } : {}),
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method,
+        params: modern
+          ? { ...params, _meta: { 'io.modelcontextprotocol/protocolVersion': version, 'io.modelcontextprotocol/clientInfo': { name: 't', version: '1' }, 'io.modelcontextprotocol/clientCapabilities': {} } }
+          : params,
+      }),
+    }),
+  )
+  const text = await response.text()
+  const data = text.split('\n').find((l) => l.startsWith('data: '))
+  return JSON.parse(data ? data.slice(6) : text) as { result: Record<string, any>; error?: { code: number; message: string } }
+}
+
+const SKILL_MD = '---\nname: pr-review\ndescription: Reviews pull requests.\n---\nRead `references/a b.md`.\n'
+const SKILL_FILES: Record<string, string | Uint8Array> = { 'SKILL.md': SKILL_MD, 'references/a b.md': '\uFEFFguide', 'logo.bin': new Uint8Array([0xff, 0x00, 0x80]) }
+const SKILL_URI = 'skill://packs/review/pr-review/SKILL.md'
+
+async function skillsContext(overrides: { fetchFile?: (versionId: string, path: string) => Promise<Uint8Array | null> } = {}) {
+  const events: { mcpServerId: string; toolName: string; status: string; errorClass?: string }[] = []
+  const fetched: string[] = []
+  const skill = await skillEntry('packs/review/pr-review', SKILL_FILES)
+  return {
+    events,
+    fetched,
+    skill,
+    ctx: {
+      servers: [] as OrgServer[],
+      unavailable: [],
+      prefixed: true,
+      ingress: { protocolEra: 'legacy' as const, route: 'hosted' as const },
+      recordToolCall: (e: { mcpServerId: string; toolName: string; status: string; errorClass?: string }) => events.push(e),
+      skills: {
+        skills: [{ versionId: 'v-1', slug: 'review', version: 3, skill }],
+        fetchFile:
+          overrides.fetchFile ??
+          (async (versionId: string, path: string) => {
+            fetched.push(`${versionId}/${path}`)
+            const file = SKILL_FILES[path]
+            return file === undefined ? null : new Uint8Array(Buffer.from(file as string))
+          }),
+      },
+    },
+  }
+}
+
+for (const version of [MODERN, LATEST_LEGACY]) {
+  test(`ADR-0032 on ${version}: skills are declared, listed, fetched and read; unknown addresses are -32602`, async () => {
+    const { ctx, events, fetched, skill } = await skillsContext()
+    const factory = createOrgEndpointFactory(ctx)
+    const hello =
+      version === MODERN
+        ? await rpcAt(version, factory, 'server/discover')
+        : await rpcAt(version, factory, 'initialize', { protocolVersion: version, capabilities: {}, clientInfo: { name: 't', version: '1' } })
+    assert.ok(hello.result.capabilities.extensions['io.modelcontextprotocol/skills'])
+    assert.ok(hello.result.capabilities.resources)
+    assert.match(hello.result.instructions, /Skills assigned to you by your organization: 1\./)
+
+    const listed = await rpcAt(version, factory, 'skills/list')
+    assert.deepEqual(listed.result.skills, [skill])
+    if (version === MODERN) assert.deepEqual([listed.result.ttlMs, listed.result.cacheScope], [0, 'private'])
+    const got = await rpcAt(version, factory, 'skills/get', { uri: SKILL_URI })
+    assert.equal(got.result.skill.uri, SKILL_URI)
+    assert.deepEqual((await rpcAt(version, factory, 'resources/list')).result.resources, [
+      { uri: SKILL_URI, name: 'pr-review', description: 'Reviews pull requests.', mimeType: 'text/markdown' },
+    ])
+    assert.deepEqual(fetched, [], 'listing reads no file')
+
+    const read = async (uri: string) => (await rpcAt(version, factory, 'resources/read', { uri })).result.contents[0]
+    assert.deepEqual(await read(SKILL_URI), { uri: SKILL_URI, mimeType: 'text/markdown', text: SKILL_MD })
+    // Bytes survive: a BOM is kept, and what is not UTF-8 is sent as a blob.
+    assert.equal((await read('skill://packs/review/pr-review/references/a%20b.md')).text, '\uFEFFguide')
+    assert.equal((await read('skill://packs/review/pr-review/logo.bin')).blob, Buffer.from([0xff, 0x00, 0x80]).toString('base64'))
+    assert.deepEqual(fetched, ['v-1/SKILL.md', 'v-1/references/a b.md', 'v-1/logo.bin'])
+    assert.deepEqual(events.map((e) => [e.mcpServerId, e.toolName, e.status]), Array(3).fill(['skillpacks', 'review@v3', 'ok']))
+    assert.ok(!JSON.stringify(events).includes('guide'), 'never the content')
+
+    for (const uri of ['skill://packs/other/x/SKILL.md', 'skill://packs/review/pr-review/nope.md']) {
+      assert.equal((await rpcAt(version, factory, 'resources/read', { uri })).error?.code, -32602, uri)
+    }
+    assert.equal((await rpcAt(version, factory, 'skills/get', { uri: 'skill://packs/other/x/SKILL.md' })).error?.code, -32602)
+    assert.equal(fetched.length, 3)
+    assert.equal(events.length, 3)
+  })
+}
+
+test('ADR-0032: a refused or failed file read is an error, recorded without content', async () => {
+  const refused = await skillsContext({ fetchFile: async () => null })
+  const gone = await rpcAt(MODERN, createOrgEndpointFactory(refused.ctx), 'resources/read', { uri: SKILL_URI })
+  assert.equal(gone.error?.code, -32602, 'the same as an address that never existed')
+  assert.deepEqual(refused.events.map((e) => [e.status, e.errorClass]), [['error', 'not_found']])
+  const failed = await skillsContext({ fetchFile: async () => { throw new Error('connect ECONNREFUSED 10.0.0.7') } })
+  const down = await rpcAt(MODERN, createOrgEndpointFactory(failed.ctx), 'resources/read', { uri: SKILL_URI })
+  assert.ok(down.error && down.error.code !== -32602)
+  assert.ok(!JSON.stringify(down).includes('10.0.0.7'), 'no internal address in the answer')
+  assert.deepEqual(failed.events.map((e) => [e.status, e.errorClass]), [['error', 'skill_file_unavailable']])
+})
+
+test('ADR-0032: skill requests reach no MCP server, and other requests still do', async () => {
+  const servers = [remote('github', 'http://x'), remote('jira', 'http://x')]
+  const reached = (method: string, params: object = {}) => serversForRequest(servers, { method, params }, true).map((s) => s.upstream.id)
+  for (const method of ['skills/list', 'skills/get', 'resources/read', 'resources/list', 'resources/templates/list']) assert.deepEqual(reached(method), [], method)
+  assert.deepEqual(reached('tools/call', { name: 'list_skills' }), [])
+  assert.deepEqual(reached('tools/call', { name: 'read_skill', arguments: { uri: SKILL_URI } }), [])
+  assert.deepEqual(reached('tools/list'), ['github', 'jira'])
+  assert.deepEqual(reached('tools/call', { name: 'github__list_skills' }), ['github'])
+  assert.deepEqual(serversForRequest(servers, { method: 'tools/call', params: { name: 'list_skills' } }, false).length, 2, 'one server’s own tool of that name')
+})
+
+test('ADR-0032: with the setting off nothing changes; with no skill to serve the extension stays and the tools do not', async () => {
+  const { ctx } = await skillsContext()
+  const github = remote('github', await mockUpstream(['search']))
+  const names = async (skills: typeof ctx.skills | undefined) =>
+    (await rpcAt(LATEST_LEGACY, createOrgEndpointFactory({ ...ctx, servers: [github], skills }), 'tools/list')).result.tools.map((t: { name: string }) => t.name)
+  assert.deepEqual(await names(undefined), ['github__search'])
+  assert.deepEqual(await names({ ...ctx.skills, skills: [] }), ['github__search'])
+  assert.deepEqual(await names(ctx.skills), ['list_skills', 'read_skill', 'github__search'])
+  const off = await rpcAt(MODERN, createOrgEndpointFactory({ ...ctx, skills: undefined }), 'server/discover')
+  assert.deepEqual([off.result.capabilities.extensions, off.result.capabilities.resources], [undefined, undefined])
+  assert.ok(!off.result.instructions.includes('kill'))
+  assert.equal((await rpcAt(MODERN, createOrgEndpointFactory({ ...ctx, skills: undefined }), 'skills/list')).error?.code, -32601)
+})
+
+test('ADR-0032 fallback tools: the same skills and files, the pack version named, reads recorded', async () => {
+  const { ctx, events, fetched, skill } = await skillsContext()
+  const call = async (name: string, args: object = {}) =>
+    (await rpcAt(LATEST_LEGACY, createOrgEndpointFactory(ctx), 'tools/call', { name, arguments: args })).result as { isError?: boolean; content: any[] }
+  const listed = await call('list_skills')
+  assert.deepEqual(JSON.parse(listed.content[0].text), [{ name: 'pr-review', description: 'Reviews pull requests.', uri: skill.uri, skillPack: 'review v3' }])
+  const main = await call('read_skill', { uri: SKILL_URI })
+  assert.equal(main.content[0].text, 'SkillPack review v3, SKILL.md')
+  assert.equal(main.content[1].text, SKILL_MD)
+  assert.match(main.content[2].text, /skill:\/\/packs\/review\/pr-review\/references\/a%20b\.md/)
+  const guide = await call('read_skill', { uri: 'skill://packs/review/pr-review/references/a%20b.md' })
+  assert.deepEqual(guide.content.map((c) => c.text), ['SkillPack review v3, references/a b.md', '\uFEFFguide'])
+  const binary = await call('read_skill', { uri: 'skill://packs/review/pr-review/logo.bin' })
+  assert.equal(binary.content[1].resource.blob, Buffer.from([0xff, 0x00, 0x80]).toString('base64'))
+  assert.equal((await call('read_skill', { uri: 'skill://packs/other/x/SKILL.md' })).isError, true)
+  assert.equal(fetched.length, 3)
+  assert.deepEqual(events.map((e) => `${e.mcpServerId}/${e.toolName}`), Array(3).fill('skillpacks/review@v3'))
+})
+
+test('ADR-0032: the two skill tools count towards the cap, and stay listed in overflow', async () => {
+  const { ctx } = await skillsContext()
+  const list = async (count: number, skills = true) => {
+    const big = remote('big', await mockUpstream(Array.from({ length: count }, (_, i) => `t${i}`)))
+    const { result } = await rpcAt(LATEST_LEGACY, createOrgEndpointFactory({ ...ctx, servers: [big], skills: skills ? ctx.skills : undefined }), 'tools/list')
+    return result.tools.map((t: { name: string }) => t.name) as string[]
+  }
+  assert.equal((await list(98)).length, ORG_TOOL_CAP)
+  assert.equal((await list(99, false)).length, 99)
+  assert.deepEqual(await list(99), ['list_servers', 'find_tools', 'call_read_tool', 'call_tool', 'big__list', 'list_skills', 'read_skill'])
+})
+
+test('ADR-0032: the higher-priority Bundle’s version of a pack wins, whether refs use its id or its slug', () => {
+  const packs = [{ id: 'p1', slug: 'review' }, { id: 'p2', slug: 'p1' }]
+  assert.deepEqual(
+    pickPackVersions([{ skillPackId: 'review', version: 2 }, { skillPackId: 'p1', version: 1 }, { skillPackId: 'gone', version: 1 }], packs),
+    [{ skillPackId: 'p1', version: 2 }],
+  )
+})

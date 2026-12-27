@@ -124,6 +124,8 @@ function describe(e: AuditEntry): string {
       return 'Reactivated a member'
     case 'organization.update':
       return m.to ? `Renamed organization to ${m.to}` : 'Updated organization details'
+    case 'organization.skills_over_mcp':
+      return m.enabled ? 'Started serving SkillPacks to connected AI tools' : 'Stopped serving SkillPacks to connected AI tools'
     case 'organization.add_domain':
       return `Added company domain ${m.domain ?? ''}`.trim()
     case 'organization.remove_domain':
