@@ -170,7 +170,8 @@ ok "sync returns published bundle + mergedManifest + cloud_gateway default"
 curl -sf -X POST -H "authorization: Bearer $ACCESS2" "$API/v1/devices/me/heartbeat" -H 'content-type: application/json' -d '{}' >/dev/null
 # The snapshot schema wants an entry for every Client Target, so list them from the source.
 INVENTORY=$(DEVICE_ID="$DEVICE_ID" node --input-type=module -e '
-  const { CLIENT_TARGET_IDS } = await import(process.argv[1])
+  import { pathToFileURL } from "node:url"
+  const { CLIENT_TARGET_IDS } = await import(pathToFileURL(process.argv[1]).href)
   const clientTargets = Object.fromEntries(CLIENT_TARGET_IDS.map((id) => [id, { sources: [] }]))
   console.log(JSON.stringify({ payload: { deviceId: process.env.DEVICE_ID, capturedAt: new Date().toISOString(), agentVersion: "0.1.0", clientTargets, drift: [] } }))
 ' "$(cd "$(dirname "$0")/.." && pwd)/packages/manifest-schema/src/client-targets.ts")
@@ -187,7 +188,9 @@ curl -sf -b "$JAR_ADMIN" -X PATCH "$API/v1/members/$EMP_MEMBER_ID/active" -H "Or
 # Check the error too: a malformed request is also a 400.
 DENIED=$(curl -s -w ' %{http_code}' -X POST "$API/oauth/token" -H 'content-type: application/json' \
   -d "{\"grant_type\":\"refresh_token\",\"refresh_token\":\"$REFRESH2\"}")
-[ "$DENIED" = '{"error":"invalid_grant"} 400' ] || fail "inactive member refreshed ($DENIED)"
+# Print only the status and error on failure: a 200 body holds live tokens.
+DENIED="${DENIED##* } $(jq -r '.error? // "no error"' <<<"${DENIED% *}" 2>/dev/null || true)"
+[ "$DENIED" = "400 invalid_grant" ] || fail "inactive member not refused as expected ($DENIED)"
 API_DENIED=$(curl -s -o /dev/null -w '%{http_code}' -H "authorization: Bearer $ACCESS2" "$API/v1/devices/me/sync")
 [ "$API_DENIED" = "401" ] || fail "inactive member still syncing ($API_DENIED)"
 ok "refresh 400 invalid_grant + sync 401 after member.active=false"
