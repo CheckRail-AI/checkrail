@@ -1,0 +1,53 @@
+name: preview
+
+# Asks the private ops repo to deploy a pull request as a throwaway test stack while it has
+# the "preview" label: on the label, on each push, and again to delete it when the label or
+# the pull request goes. Closing always asks for the delete, label or not: the ops repo can
+# also deploy a pull request by hand. Only people who can label pull requests here can start one.
+#
+# pull_request_target, because the dispatch token's environment is limited to main. It runs
+# this file from main and must never check out or run code of the pull request. Pull requests
+# from forks are skipped: their code would run on our servers.
+on:
+  pull_request_target:
+    types: [labeled, unlabeled, synchronize, reopened, closed]
+
+permissions: {}
+
+jobs:
+  dispatch:
+    if: >-
+      github.repository == 'CheckRail-AI/checkrail' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (
+        github.event.action == 'closed' ||
+        (github.event.action == 'labeled' && github.event.label.name == 'preview' && github.event.pull_request.state == 'open') ||
+        (github.event.action == 'unlabeled' && github.event.label.name == 'preview') ||
+        (contains(fromJSON('["synchronize", "reopened"]'), github.event.action) && contains(github.event.pull_request.labels.*.name, 'preview'))
+      )
+    # In order, so a deploy can't reach the ops repo after the delete that followed it. On the
+    # job, not the workflow: a skipped event must not replace one that waits.
+    concurrency:
+      group: preview-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    environment: ops-dispatch
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Dispatch the ops repo
+        env:
+          TOKEN: ${{ secrets.OPS_DISPATCH_TOKEN }}
+          REPO: ${{ vars.OPS_DISPATCH_REPO }}
+          PR: ${{ github.event.pull_request.number }}
+          ACTION: ${{ contains(fromJSON('["unlabeled", "closed"]'), github.event.action) && 'delete' || 'deploy' }}
+        run: |
+          if [ -z "$TOKEN" ] || [ -z "$REPO" ]; then
+            echo "OPS_DISPATCH_TOKEN or OPS_DISPATCH_REPO not set; skipping the preview."
+            exit 0
+          fi
+          curl -sS --fail-with-body -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $TOKEN" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${REPO}/dispatches" \
+            -d "$(jq -nc --arg action "$ACTION" --arg pr "$PR" '{event_type:"checkrail-preview",client_payload:{action:$action,pr:$pr}}')"

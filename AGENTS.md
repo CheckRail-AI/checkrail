@@ -221,6 +221,7 @@ Git hooks (installed by `npm install`) run `npm run typecheck` on commit and typ
 | [.github/workflows/migrations.yml](./.github/workflows/migrations.yml) | `apps/api/prisma/migrations/**` | unsafe migration guard |
 | [.github/workflows/notify-ops.yml](./.github/workflows/notify-ops.yml) | push to `main`, releases and `v*` tags | dispatch private ops repo (skips without the `OPS_DISPATCH_TOKEN` secret or `OPS_DISPATCH_REPO` variable, e.g. forks) |
 | [.github/workflows/pr-title.yml](./.github/workflows/pr-title.yml) | every PR | require a Conventional Commit title |
+| [.github/workflows/preview.yml](./.github/workflows/preview.yml) | same-repo PRs: `preview` label added or removed, push while labeled, every close | ask the private ops repo to deploy or delete the PR's test stack (skips like `notify-ops`) |
 | [.github/workflows/release.yml](./.github/workflows/release.yml) | push to `main` | release-please Release PR; on release, calls `docker-publish` and `notify-ops` |
 | [.github/workflows/robin.yml](./.github/workflows/robin.yml) | same-repo PRs, `/review` comments from maintainers | LLM PR review; skips without the `LLM_API_KEY` secret |
 | [.github/workflows/typecheck.yml](./.github/workflows/typecheck.yml) | every PR + push to `main` | `npm run typecheck` (tsc across packages + apps) |
