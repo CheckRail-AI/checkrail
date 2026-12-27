@@ -39,7 +39,7 @@ import {
   findVersionByHash,
 } from '../catalog/skill-pack-store.js'
 import { requireDevice } from '../middleware/device.js'
-import { clientIp, rateLimit, rateLimitByKey, rateLimitFullFor } from '../middleware/rate-limit.js'
+import { clientIp, rateLimit, rateLimitByKey } from '../middleware/rate-limit.js'
 import { requireMember, requireAnyProductRole, requireProductRole } from '../middleware/session.js'
 import { GitConcurrencyLimitError } from '../skill-pack-ingest/git-clone.js'
 import { GitUrlError } from '../skill-pack-ingest/git-url.js'
@@ -804,13 +804,11 @@ const SKILL_FILE_FAILED_AUTH_IP_RPM = 60
  */
 skillPacks.get('/v1/skill-pack-versions/:id/file', async (c) => {
   const limited = (retryAfterSec: number) => c.json({ error: 'rate_limited' }, 429, { 'Retry-After': String(retryAfterSec) })
-  const failedKey = `skill-file:unauth-ip:${clientIp(c) ?? 'unknown'}`
-  const fullFor = rateLimitFullFor(failedKey, SKILL_FILE_FAILED_AUTH_IP_RPM)
-  if (fullFor) return limited(fullFor)
+  // Every Member arrives from the gateway's one address, so failed sign-ins there must never hold up a valid token.
   const principal = await authenticateOrgEndpointMember(c.req.header('authorization'))
   const verdict = principal
     ? rateLimitByKey({ windowMs: 60_000, max: SKILL_FILE_MEMBER_RPM, key: `skill-file:member:${principal.memberId}` })
-    : rateLimitByKey({ windowMs: 60_000, max: SKILL_FILE_FAILED_AUTH_IP_RPM, key: failedKey })
+    : rateLimitByKey({ windowMs: 60_000, max: SKILL_FILE_FAILED_AUTH_IP_RPM, key: `skill-file:unauth-ip:${clientIp(c) ?? 'unknown'}` })
   if (!verdict.allowed) return limited(verdict.retryAfterSec)
   if (!principal) return c.json({ error: 'unauthorized' }, 401)
 

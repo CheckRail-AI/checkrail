@@ -20,6 +20,7 @@ const { prisma, prismaBase } = await import('../src/db.js')
 const { env } = await import('../src/env.js')
 const { issueMcpAccessToken } = await import('../src/lib/mcp-oauth.js')
 const { setMcpSigningKeyForTests } = await import('../src/lib/mcp-signing.js')
+const { generateMemberApiKey } = await import('@checkrail-ai/mcp-governance/api-key')
 const { resetBlobStoreForTests, writeBlob } = await import('../src/lib/blob-store.js')
 const { auth: betterAuth } = await import('../src/auth.js')
 const { admin } = await import('../src/routes/admin.js')
@@ -85,6 +86,10 @@ describe('buildSkillManifest (ADR-0032)', () => {
     // parseSkillMeta would lowercase this one and accept it.
     assert.match(await unavailable({ 'SKILL.md': SKILL.replace('pr-review', 'PR-Review') }), /lowercase/)
     assert.match(await unavailable({ 'SKILL.md': SKILL.replace('MIT', '"a\\0b"') }), /cannot be stored/)
+    // The SDK quotes the bad name in its message, which must be storable too.
+    assert.doesNotMatch(await unavailable({ 'SKILL.md': SKILL.replace('pr-review', '"a\\0b"') }), /\0/)
+    const literal = await buildSkillManifest(await zipOf({ 'SKILL.md': SKILL.replace('MIT', "'the escape \\u0000'") }), 'pack')
+    assert.ok('skill' in literal, 'text that only mentions an escape is fine')
     assert.match(await unavailable({ 'SKILL.md': SKILL, 'big.bin': Buffer.alloc(16 * 1024 * 1024) }), /at most 16 MB/)
     const many = Object.fromEntries(Array.from({ length: 512 }, (_, i) => [`f/${i}.txt`, 'x']))
     assert.match(await unavailable({ 'SKILL.md': SKILL, ...many }), /513 files/)
@@ -189,7 +194,7 @@ describe('GET /v1/skill-pack-versions/:id/file (HTTP + Postgres)', () => {
     await prisma.member.deleteMany({ where })
     await prisma.user.deleteMany({ where: { id: `u-skf-${run}` } })
     await prisma.organization.deleteMany({ where: { id: { in: orgs } } })
-    await prismaBase.blob.deleteMany({ where: { OR: [{ key: { startsWith: `test-skf-${run}/` } }, { key: { contains: organizationId } }] } })
+    await prismaBase.blob.deleteMany({ where: { OR: [{ key: { startsWith: `test-skf-${run}/` } }, ...orgs.map((id) => ({ key: { contains: id } }))] } })
     setMcpSigningKeyForTests(null)
     api.close()
     await prisma.$disconnect()
@@ -246,6 +251,14 @@ describe('GET /v1/skill-pack-versions/:id/file (HTTP + Postgres)', () => {
     assert.equal((await get(assigned.id, 'SKILL.md', '')).status, 401)
   })
 
+  it('accepts a Member API key while the organization allows them', async () => {
+    const { key, prefix, keyHash } = generateMemberApiKey()
+    await prisma.memberApiKey.create({ data: { organizationId, memberId, name: 'k', prefix, keyHash } })
+    assert.equal((await get(assigned.id, 'SKILL.md', `Bearer ${key}`)).status, 401, 'keys are off')
+    await prisma.organizationSettings.update({ where: { organizationId }, data: { memberApiKeysEnabled: true } })
+    assert.equal((await get(assigned.id, 'SKILL.md', `Bearer ${key}`)).status, 200)
+  })
+
   it('refuses bytes that do not match the published digest', async () => {
     const { blobKey } = await prisma.skillPackVersion.findUniqueOrThrow({ where: { id: assigned.id } })
     await writeBlob(blobKey, await zipOf({ ...files, 'references/guide é.md': 'evil!' }))
@@ -258,6 +271,10 @@ describe('GET /v1/skill-pack-versions/:id/file (HTTP + Postgres)', () => {
   it('limits each Member', async () => {
     const statuses = await Promise.all(Array.from({ length: SKILL_FILE_MEMBER_RPM + 1 }, async () => (await get('no-such-version', 'x')).status))
     assert.equal(statuses.filter((s) => s === 429).length, 1)
+    rateLimitByKey.buckets.clear()
+    for (let i = 0; i < 60; i++) await get(assigned.id, 'SKILL.md', 'Bearer nonsense')
+    assert.equal((await get(assigned.id, 'SKILL.md', 'Bearer nonsense')).status, 429)
+    assert.equal((await get(assigned.id, 'SKILL.md')).status, 200, 'failed sign-ins from the same address do not block a valid token')
   })
 
   it('publishing a pack that cannot be served succeeds and stores why; the backfill fills older rows and repeats safely', async () => {
