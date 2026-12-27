@@ -174,6 +174,7 @@ npm run seed
 | API smoke (sync/apply) | `./scripts/smoke-sync-apply.sh` |
 | API smoke (usage analytics) | `./scripts/smoke-activity.sh` |
 | API smoke (SkillPacks) | `./scripts/smoke-skill-packs.sh` |
+| Smoke (Skills over MCP, API + gateway) | `./scripts/smoke-skills-over-mcp.sh` |
 | API smoke (operator/billing, cloud mode) | `./scripts/smoke-operator-billing.sh` |
 | Admin dev | `npm -w @checkrail-ai/admin run dev` → http://localhost:3000 |
 | Admin E2E | `RUN_E2E=1 npm -w @checkrail-ai/admin run test:e2e` (API + seed required) |
@@ -251,6 +252,7 @@ cd apps/desktop/src-tauri && cargo test
 ./scripts/smoke-sync-apply.sh   # when touching sync API, desktop-engine, or agent apply
 ./scripts/smoke-activity.sh   # when touching analytics APIs or usage admin UI
 ./scripts/smoke-skill-packs.sh   # when touching SkillPack ingest, review, or admin catalog UI
+./scripts/smoke-skills-over-mcp.sh   # when touching how the Org endpoint serves SkillPacks
 ```
 
 See [TEST.md — What touches your real machine](./TEST.md#what-touches-your-real-machine) for the sandbox paths the desktop agent writes to.

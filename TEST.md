@@ -211,6 +211,7 @@ Against a **running API** on `API` (default `http://localhost:3001`):
 | `./scripts/smoke-tool-policy.sh` | Tool policy: a deny rule hides a connector's tool on the Org endpoint and refuses a direct call (`denied` in Activity), a Team exception restores it, `check` names the deciding rule, presets write ordinary rules (gateway on :3002) |
 | `./scripts/smoke-activity.sh`               | Analytics APIs (summary, by-user, by-tool, unused-mcp, by-team, CSV) + editor 403           |
 | `./scripts/smoke-skill-packs.sh`               | SkillPack upload → dependency detection → grouped review (child request, cascade approve, child decide 409) → publish → bundle closure rejection → bundle ref → device download hash verify |
+| `./scripts/smoke-skills-over-mcp.sh` | Skills over MCP: publish + assign a SkillPack → nothing served while the setting is off → switch on → `skills/list`, `resources/read` (digest matches), `list_skills`, `read_skill` as a hosted AI tool → reads in Activity → unassign → `-32602` (gateway on :3002). `CONFORMANCE=1` adds the official MCP Skills scenarios |
 | `./scripts/smoke-operator-billing.sh`               | Platform operator, seat limits, suspend, billing status                                       |
 | `./scripts/smoke-mcp-server.sh`               | CheckRail MCP Server: seeded org, DCR → PKCE → token, write boundary, draft + submit (legacy confirm), agent audit, solo self-approval, publish CheckRail Admins |
 | `./scripts/smoke-credential-broker.sh`    | Credential broker: admin OAuth app (discovery), connect tool error with link, state bound to member, link → brokered calls on Org endpoint + device path, offboarding revokes at the provider, unlink + unassign revoke, no values anywhere |
@@ -225,6 +226,7 @@ npm -w @checkrail-ai/api run start
 ./scripts/smoke-local-proxy.sh
 ./scripts/smoke-cloud-gateway.sh   # gateway on :3002
 ./scripts/smoke-skill-packs.sh
+./scripts/smoke-skills-over-mcp.sh       # API + gateway on :3002; CONFORMANCE=1 for the official scenarios
 ./scripts/smoke-mcp-server.sh
 ./scripts/smoke-org-endpoint.sh          # API + gateway on :3002
 ./scripts/smoke-agent-clients.sh         # API + gateway on :3002

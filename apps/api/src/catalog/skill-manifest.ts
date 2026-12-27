@@ -52,8 +52,18 @@ export async function skillManifestFor(version: { id: string; blobKey: string; s
   }
 }
 
-/** Manifests for versions published before ADR-0032, or whose computation failed. Safe to run again. */
-export async function backfillSkillManifests(organizationId: string): Promise<number> {
+const backfills = new Map<string, Promise<number>>()
+
+/** Manifests for versions published before ADR-0032, or whose computation failed. Safe to run again: a call while one runs joins it. */
+export function backfillSkillManifests(organizationId: string): Promise<number> {
+  const running = backfills.get(organizationId)
+  if (running) return running
+  const run = runBackfill(organizationId).finally(() => backfills.delete(organizationId))
+  backfills.set(organizationId, run)
+  return run
+}
+
+async function runBackfill(organizationId: string): Promise<number> {
   const missing = await prisma.skillPackVersion.findMany({
     where: { skillPack: { organizationId }, status: 'published', skillManifest: { equals: Prisma.DbNull } },
     select: { id: true, blobKey: true, skillPack: { select: { slug: true } } },
@@ -71,6 +81,20 @@ export async function backfillSkillManifests(organizationId: string): Promise<nu
 
 export function readSkillManifest(value: unknown): SkillManifest | null {
   return value && typeof value === 'object' && ('skill' in value || 'unavailable' in value) ? (value as SkillManifest) : null
+}
+
+/** Why a published version cannot be served over MCP, computing its manifest first if it has none; null when it can be. */
+export async function skillUnavailableReason(version: { id: string; status: string; blobKey: string; skillPack: { slug: string } }): Promise<string | null> {
+  if (version.status !== 'published') return null
+  const stored = await prisma.skillPackVersion.findUnique({ where: { id: version.id }, select: { skillManifest: true } })
+  let manifest = readSkillManifest(stored?.skillManifest)
+  if (!manifest) {
+    const skillManifest = await skillManifestFor(version)
+    if (!skillManifest) return 'Its files could not be read. Open this page again to retry.'
+    await prisma.skillPackVersion.update({ where: { id: version.id }, data: { skillManifest } })
+    manifest = readSkillManifest(skillManifest)
+  }
+  return manifest && 'unavailable' in manifest ? manifest.unavailable : null
 }
 
 /** A served file's path inside its pack, from its `skill://` address. */

@@ -5,6 +5,7 @@ import { env } from '../env.js'
 import { discoverOidcEndpoints, domainsOverlap, domainVerificationRecords, PROVIDER_ID_MAX, validDomains } from '../lib/sso.js'
 import { isReservedOperatorProviderId } from '../lib/operator-idp-sync.js'
 import { listSyncAssignments } from '../catalog/queries.js'
+import { backfillSkillManifests } from '../catalog/skill-manifest.js'
 import { prisma, prismaBase } from '../db.js'
 import { revokeLinkedAccounts, revokeMemberSessions, revokeUnassignedLinkedAccounts } from '../lib/linked-accounts.js'
 import { audit } from '../lib/audit.js'
@@ -89,6 +90,7 @@ admin.patch('/v1/organization-settings', async (c) => {
       telemetryRetentionDays: z.number().int().min(1).max(365).optional(),
       pollIntervalMinutes: z.number().int().min(5).max(15).optional(),
       mcpOfflineGraceHours: z.number().int().min(0).max(24).optional(),
+      skillsOverMcpEnabled: z.boolean().optional(),
       privacyPolicyUrl: z.preprocess(
         (v) => (typeof v === 'string' && v.trim() === '' ? null : typeof v === 'string' ? v.trim() : v),
         z
@@ -115,11 +117,37 @@ admin.patch('/v1/organization-settings', async (c) => {
     const maxDays = retentionCapDays(commercial)
     if (parsed.data.telemetryRetentionDays > maxDays) return c.json({ error: 'retention_over_plan', maxDays }, 400)
   }
+  // ADR-0032: this decides what leaves for hosted AI tools, so it takes a trusted Origin and is audited.
+  const { skillsOverMcpEnabled } = parsed.data
+  if (skillsOverMcpEnabled !== undefined && !adminOriginOnly(c)) {
+    return c.json({ error: 'forbidden', detail: 'trusted Origin header required' }, 403)
+  }
+  const before = await prisma.organizationSettings.findUnique({
+    where: { organizationId: ctx.organizationId },
+    select: { skillsOverMcpEnabled: true },
+  })
   const settings = await prisma.organizationSettings.upsert({
     where: { organizationId: ctx.organizationId },
     update: parsed.data,
     create: { organizationId: ctx.organizationId, ...parsed.data },
   })
+  if (skillsOverMcpEnabled !== undefined && skillsOverMcpEnabled !== (before?.skillsOverMcpEnabled ?? false)) {
+    await audit({
+      organizationId: ctx.organizationId,
+      actorMemberId: ctx.memberId,
+      actorUserId: ctx.userId,
+      action: 'organization.skills_over_mcp',
+      targetType: 'organization',
+      targetId: ctx.organizationId,
+      metadata: { enabled: skillsOverMcpEnabled },
+    })
+  }
+  // Versions published before ADR-0032 have no manifest yet. If this stops halfway, turning it on again, or opening a version's page, finishes it.
+  if (skillsOverMcpEnabled) {
+    void backfillSkillManifests(ctx.organizationId).catch((error) =>
+      console.error('[skill-manifest] backfill failed:', error instanceof Error ? error.message : error),
+    )
+  }
   return c.json({ settings })
 })
 

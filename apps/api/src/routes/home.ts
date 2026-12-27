@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
+import { SKILL_PACKS_SERVER_ID } from '@checkrail-ai/manifest-schema'
 import { policyLabel, policySummary } from '@checkrail-ai/mcp-governance'
 import { loadToolPolicy, toPolicyRule } from '@checkrail-ai/mcp-governance/policy-store'
 import { API_KEY_CLIENT_ID, API_KEY_CLIENT_NAME } from '@checkrail-ai/mcp-governance/api-key'
@@ -134,7 +135,8 @@ home.get('/v1/home', async (c) => {
     if (!named.has(`${t.mcpServerId}/${t.toolName}`) && !covered.has(t.id)) undecided.set(t.mcpServerId, (undecided.get(t.mcpServerId) ?? 0) + 1)
   }
   const nameOfConnector = (slug: string) => connectors.find((cn) => cn.slug === slug)?.name ?? slug
-  const slugs = new Set([...connectors.map((cn) => cn.slug), ...byServer.map((r) => r.mcpServerId)])
+  // SkillPack reads (ADR-0032) count as calls, but there is no connector to show for them.
+  const slugs = new Set([...connectors.map((cn) => cn.slug), ...byServer.map((r) => r.mcpServerId).filter((id) => id !== SKILL_PACKS_SERVER_ID)])
   const recent = await getActivity(organizationId, { from: since, to: new Date(), retentionDays: 1 }, {}, 5)
   const connectorReviews = reviews.filter((r) => r.mcpServerId)
   const issuer = ssoProvider?.issuer

@@ -1,5 +1,5 @@
 import { isLoopbackAllowed } from '@checkrail-ai/credential-broker'
-import { isConnectorRef, readStoredManifest } from '@checkrail-ai/manifest-schema'
+import { isConnectorRef, readStoredManifest, SKILL_PACKS_SERVER_ID } from '@checkrail-ai/manifest-schema'
 import { presetOf } from '@checkrail-ai/mcp-governance'
 import { toPolicyRule } from '@checkrail-ai/mcp-governance/policy-store'
 import { z } from 'zod'
@@ -74,8 +74,8 @@ async function inlineBundleSlugs(organizationId: string): Promise<Set<string>> {
 
 export async function createConnectorDraft(actor: Actor, input: ConnectorDraftInput): Promise<McpServer> {
   const { organizationId } = actor
-  if (input.slug === CHECKRAIL_MCP_SERVER_ID) {
-    throw new AuthoringError('slug_reserved', 409, `"${input.slug}" is CheckRail's own server on the Org endpoint; pick another slug`)
+  if (input.slug === CHECKRAIL_MCP_SERVER_ID || input.slug === SKILL_PACKS_SERVER_ID) {
+    throw new AuthoringError('slug_reserved', 409, `"${input.slug}" is reserved for CheckRail; pick another slug`)
   }
   if (await prisma.mcpServer.findUnique({ where: { organizationId_slug: { organizationId, slug: input.slug } } })) {
     throw new AuthoringError('slug_taken', 409, `a connector "${input.slug}" already exists`)

@@ -37,6 +37,7 @@ export default function SkillPackVersionPage() {
   const [dependencies, setDependencies] = useState<DependencyStatus[]>([])
   const [unresolvedMentions, setUnresolvedMentions] = useState<string[]>([])
   const [canImportDependencies, setCanImportDependencies] = useState(false)
+  const [notAvailableOverMcp, setNotAvailableOverMcp] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -56,12 +57,14 @@ export default function SkillPackVersionPage() {
         dependencies: DependencyStatus[]
         unresolvedMentions: string[]
         canImportDependencies: boolean
+        notAvailableOverMcp: string | null
       }>(`/v1/skill-pack-versions/${vid}`)
       setSkillName(detail.skillName)
       setSlugMismatch(detail.slugMismatch)
       setDependencies(detail.dependencies)
       setUnresolvedMentions(detail.unresolvedMentions)
       setCanImportDependencies(detail.canImportDependencies)
+      setNotAvailableOverMcp(detail.notAvailableOverMcp)
       setVersionNum(detail.skillPackVersion.version)
       setStatus(detail.skillPackVersion.status)
       setSource(detail.skillPackVersion.source)
@@ -120,6 +123,8 @@ export default function SkillPackVersionPage() {
       await apiFetch(`/v1/skill-pack-versions/${vid}/publish`, { method: 'POST' })
       setMessage('Published — reference as ' + packSlug + '@' + versionNum + ' in bundles')
       setStatus('published')
+      const detail = await apiFetch<{ notAvailableOverMcp: string | null }>(`/v1/skill-pack-versions/${vid}`)
+      setNotAvailableOverMcp(detail.notAvailableOverMcp)
     } catch (err) {
       setError(formatApiError(err))
     }
@@ -179,6 +184,13 @@ export default function SkillPackVersionPage() {
           <span className="font-mono">{packSlug}</span>. Devices install under the slug directory, so
           skills that invoke <span className="font-mono">{skillName}</span> will not find it. Prefer a
           pack whose slug equals the skill name.
+        </Alert>
+      ) : null}
+
+      {notAvailableOverMcp && status === 'published' ? (
+        <Alert>
+          <b>Not available over MCP.</b> {notAvailableOverMcp} Laptops with the CheckRail Agent still get this version. To serve it to
+          connected AI tools, fix the pack and publish a new version.
         </Alert>
       ) : null}
 

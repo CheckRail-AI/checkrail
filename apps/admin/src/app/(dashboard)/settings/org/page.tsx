@@ -10,6 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Switch } from '@/components/ui/switch'
 import { apiFetch, ApiError } from '@/lib/api'
 import { useSession } from '@/lib/session'
 import { useRbacGuard } from '@/lib/use-rbac-guard'
@@ -27,14 +28,16 @@ export default function OrgSettingsPage() {
   const { refresh } = useSession()
   const [org, setOrg] = useState<OrgInfo | null>(null)
   const [name, setName] = useState('')
+  const [skillsOverMcp, setSkillsOverMcp] = useState(false)
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     if (!allowed) return
-    apiFetch<{ organization: OrgInfo }>('/v1/organization-settings')
+    apiFetch<{ organization: OrgInfo; settings: { skillsOverMcpEnabled: boolean } }>('/v1/organization-settings')
       .then((d) => {
+        setSkillsOverMcp(d.settings.skillsOverMcpEnabled)
         setOrg(d.organization)
         setName(d.organization.name)
       })
@@ -59,6 +62,24 @@ export default function OrgSettingsPage() {
       setMessage('Organization name saved.')
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to update organization name')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function saveSkillsOverMcp(enabled: boolean) {
+    setSaving(true)
+    setError(null)
+    setMessage(null)
+    try {
+      const { settings } = await apiFetch<{ settings: { skillsOverMcpEnabled: boolean } }>('/v1/organization-settings', {
+        method: 'PATCH',
+        body: JSON.stringify({ skillsOverMcpEnabled: enabled }),
+      })
+      setSkillsOverMcp(settings.skillsOverMcpEnabled)
+      setMessage(enabled ? 'Connected AI tools can now read assigned SkillPacks.' : 'SkillPacks are no longer served to connected AI tools.')
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to update the setting')
     } finally {
       setSaving(false)
     }
@@ -146,6 +167,26 @@ export default function OrgSettingsPage() {
                   Allows admins and editors to inspect catalogs and draft connectors or bundles from an approved AI tool; approvals still happen in this console.
                 </p>
               </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardContent className="flex items-start justify-between gap-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="skills-over-mcp">Serve SkillPacks to connected AI tools</Label>
+                <p id="skills-over-mcp-help" className="m-0 text-sm text-muted-foreground">
+                  Members can use the SkillPacks assigned to them from every AI tool connected with your CheckRail connector URL. The packs’
+                  contents then reach hosted AI tools such as Claude. Turning this off stops new reads, but an AI tool may keep a copy it
+                  already loaded. Laptops with the CheckRail Agent get SkillPacks either way.
+                </p>
+              </div>
+              <Switch
+                id="skills-over-mcp"
+                aria-describedby="skills-over-mcp-help"
+                checked={skillsOverMcp}
+                disabled={saving}
+                onCheckedChange={(checked) => void saveSkillsOverMcp(checked)}
+              />
             </CardContent>
           </Card>
         </>

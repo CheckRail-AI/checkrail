@@ -8,6 +8,7 @@ import {
   type UpstreamAuth,
 } from '@checkrail-ai/manifest-schema'
 import { prisma } from '../db.js'
+import type { SkillPackRef } from '../mcp/skills.js'
 import type { McpServer as ConnectorRow } from '../../../api/src/generated/client.js'
 
 export interface UpstreamConfig {
@@ -225,7 +226,8 @@ export interface OrgServer {
 }
 
 /**
- * The Member's servers for the Org endpoint: their Bundles' servers (the same
+ * What the Org endpoint serves a Member: their servers, and the SkillPack refs of their Bundles,
+ * highest priority first (ADR-0032). Servers are their Bundles' servers (the same
  * resolver as device sync) unioned with connectors granted to them directly,
  * one per slug (ADR-0022 §2). The highest-priority bundle wins a duplicated
  * server id, like resolveUpstream, and a connector's definition wins over an
@@ -234,10 +236,11 @@ export interface OrgServer {
 export async function resolveOrgServers(
   organizationId: string,
   memberId: string,
-): Promise<OrgServer[] | null> {
+): Promise<{ servers: OrgServer[]; skillPackRefs: SkillPackRef[] } | null> {
   const sync = await loadMemberSyncState(organizationId, memberId)
   if (!sync) return null
-  return unionOrgServers(sync.mergedManifest.spec.mcpServers ?? [], await grantedConnectors(organizationId, sync.teamIds))
+  const { mcpServers = [], skillPackRefs = [] }: BundleManifest['spec'] = sync.mergedManifest.spec
+  return { servers: unionOrgServers(mcpServers, await grantedConnectors(organizationId, sync.teamIds)), skillPackRefs }
 }
 
 /** Pure half of resolveOrgServers, for table tests. */
