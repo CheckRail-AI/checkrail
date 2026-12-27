@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0](https://github.com/CheckRail-AI/checkrail/compare/v0.1.2...v0.2.0) (2026-12-27)
+
+
+### Added
+
+* **admin,api,desktop:** show a "Check your email" step after asking for a sign-in link ([#31](https://github.com/CheckRail-AI/checkrail/issues/31)) ([29c26ca](https://github.com/CheckRail-AI/checkrail/commit/29c26cabe8a748b3508d4cc4e201ae846adab51f))
+* **admin,api:** build a bundle, choose its team and put it live in one flow ([#48](https://github.com/CheckRail-AI/checkrail/issues/48)) ([c142ef0](https://github.com/CheckRail-AI/checkrail/commit/c142ef096ab23fba5286ac87ba48d776617590dd))
+* **admin,api:** review tool changes on each connector's Changes tab ([#33](https://github.com/CheckRail-AI/checkrail/issues/33)) ([6e675f1](https://github.com/CheckRail-AI/checkrail/commit/6e675f1a352c57a84e5b6dc028e57c2f8b9646b7))
+* **api,admin:** skip setup steps, hide the setup guide, and see a weekly summary on Home ([#32](https://github.com/CheckRail-AI/checkrail/issues/32)) ([053ec7d](https://github.com/CheckRail-AI/checkrail/commit/053ec7d17d761cbd5b6c3b410dcb161bdb5c0300))
+* **gateway,api,admin:** serve assigned SkillPacks to connected AI tools over MCP ([#46](https://github.com/CheckRail-AI/checkrail/issues/46)) ([17e17c6](https://github.com/CheckRail-AI/checkrail/commit/17e17c61e7ca744906a04e339efc1b5c512af447)), refs [#44](https://github.com/CheckRail-AI/checkrail/issues/44)
+
+
+### Fixed
+
+* **api:** tell an offboarded member's desktop agent that access was revoked ([#50](https://github.com/CheckRail-AI/checkrail/issues/50)) ([dd18561](https://github.com/CheckRail-AI/checkrail/commit/dd18561b64da881f52a52f4acf437158dda0393f))
+
 ## [0.1.2](https://github.com/CheckRail-AI/checkrail/compare/v0.1.1...v0.1.2) (2026-12-26)
 
 
