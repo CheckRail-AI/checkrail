@@ -45,7 +45,7 @@ export async function audienceOptions(organizationId: string) {
   return { teams: teams.map((t) => ({ id: t.id, name: t.name, memberCount: t._count.teammembers })), members }
 }
 
-async function requireTeams(organizationId: string, audience: Audience) {
+export async function requireTeams(organizationId: string, audience: Audience) {
   if (audience.teamIds.length === 0) return
   const found = await prisma.team.count({ where: { organizationId, id: { in: audience.teamIds } } })
   if (found !== audience.teamIds.length) throw new AuthoringError('team_not_found', 404, 'one of these teams no longer exists')

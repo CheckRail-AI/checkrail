@@ -4,10 +4,13 @@ import { after, before, describe, it } from 'node:test'
 process.env.DATABASE_URL ??= 'postgresql://mcpe:mcpe@localhost:5433/mcpe'
 process.env.BETTER_AUTH_SECRET ??= 'test-secret'
 process.env.DEVICE_JWT_SECRET ??= 'test-device-secret'
+process.env.CHECKRAIL_OPEN_SIGNUP = '1'
 
 const { prisma } = await import('../src/db.js')
 const { AuthoringError, createBundleVersion } = await import('../src/catalog/authoring.js')
 const { bundleRollout, goLive, planAudience, takeOffline } = await import('../src/catalog/rollout.js')
+const { auth } = await import('../src/auth.js')
+const { bundles } = await import('../src/routes/bundles.js')
 const { countBundleBlastRadius } = await import('../src/review/review-assistant.js')
 
 const run = Date.now()
@@ -100,7 +103,42 @@ describe('bundle rollout (ADR-0033)', () => {
     await assert.rejects(planAudience(actor, bundle.id, teams(foreign)), code('team_not_found'))
     await assert.rejects(goLive({ ...actor, organizationId: `${organizationId}-other` }, draft.id, everyone), code('not_found'))
     assert.equal((await prisma.bundleVersion.findUniqueOrThrow({ where: { id: draft.id } })).status, 'approved', 'not published')
+    await prisma.bundle.update({ where: { id: bundle.id }, data: { archivedAt: new Date() } })
+    await assert.rejects(goLive(actor, draft.id, everyone), code('bundle_archived'))
     assert.deepEqual(await assigned(), [])
+  })
+
+  it('lets only an admin go live or take offline, and creates no Bundle for a team that is not there', async () => {
+    const email = `roles-${run}@roll.test`
+    const res = await auth.api.signUpEmail({ body: { email, password: 'Sup3rSecret!Pass', name: 'Roles' }, asResponse: true })
+    const cookie = res.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ')
+    const userId = ((await res.json()) as { user: { id: string } }).user.id
+    const memberId = `m-roles-${run}`
+    try {
+      await prisma.member.create({ data: { id: memberId, organizationId, userId, role: 'member', createdAt: new Date() } })
+      await prisma.session.updateMany({ where: { userId }, data: { activeOrganizationId: organizationId } })
+      const bundle = await newBundle('roles')
+      const version = await approvedVersion(bundle.id)
+      const post = (path: string, body: unknown) =>
+        bundles.request(path, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+      const goLiveStatus = async () => (await post(`/v1/bundle-versions/${version.id}/go-live`, { audience: everyone })).status
+      const offlineStatus = async () => (await post(`/v1/bundles/${bundle.id}/take-offline`, {})).status
+
+      for (const role of ['editor', 'security'] as const) {
+        await prisma.productRoleAssignment.create({ data: { organizationId, memberId, role } })
+        assert.deepEqual([await goLiveStatus(), await offlineStatus()], [403, 403], role)
+      }
+      assert.deepEqual(await assigned(), [])
+
+      const missing = await post('/v1/bundles', { slug: 'orphan', displayName: 'Orphan', audience: teams(foreign), manifest })
+      assert.equal(missing.status, 404)
+      assert.equal(await prisma.bundle.count({ where: { organizationId, slug: 'orphan' } }), 0)
+
+      await prisma.productRoleAssignment.create({ data: { organizationId, memberId, role: 'admin' } })
+      assert.deepEqual([await goLiveStatus(), (await assigned()).length, await offlineStatus()], [200, 1, 200])
+    } finally {
+      await prisma.user.delete({ where: { id: userId } })
+    }
   })
 
   it('leaves one live version when two admins go live at once', async () => {

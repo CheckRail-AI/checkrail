@@ -126,6 +126,15 @@ export function BundleComposer({ draft }: { draft: ComposerDraft | null }) {
     }
   }, [manifest])
 
+  // A change made outside the YAML editor (cart, notices, apps) shows up in its text; otherwise the next keystroke would undo it.
+  const typed = useRef(manifest)
+  useEffect(() => {
+    if (yaml === null || manifest === typed.current) return
+    typed.current = manifest
+    setYaml(stringify(manifest))
+    setYamlError(null)
+  }, [manifest, yaml])
+
   const servers = manifest.spec.mcpServers ?? []
   const skills = manifest.spec.skillPackRefs ?? []
   const packOf = (ref: string) => packs.find((p) => p.slug === ref || p.id === ref)
@@ -176,6 +185,10 @@ export function BundleComposer({ draft }: { draft: ComposerDraft | null }) {
       await loadConnectors()
       addServer(c.slug)
     })
+  const canAddSkill = (slug: string) => {
+    const pack = packOf(slug)
+    return pack ? addableVersion(pack) !== null : market.skills.some((s) => s.slug === slug)
+  }
   /** By slug or skill name, from the org first, then the Marketplace. False when neither has it. */
   function addSkill(slug: string) {
     const pack = packOf(slug)
@@ -375,6 +388,7 @@ export function BundleComposer({ draft }: { draft: ComposerDraft | null }) {
       const next = parseYaml(text) as Manifest | null
       if (!next?.spec || !next.metadata || !Array.isArray(next.spec.clientTargets)) throw new Error('needs metadata, spec and spec.clientTargets')
       setYamlError(null)
+      typed.current = next
       setManifest(next)
     } catch (e) {
       setYamlError(e instanceof Error ? e.message : 'Not valid YAML')
@@ -448,13 +462,14 @@ export function BundleComposer({ draft }: { draft: ComposerDraft | null }) {
             <span className="kicker pb-1">In this bundle · {count}</span>
             {count === 0 ? <span className="text-[13px] text-muted-foreground">Nothing yet. What you pick shows up here.</span> : null}
             {skills.map((r) => (
-              <CartRow key={`s-${r.skillPackId}`} name={packOf(r.skillPackId)?.displayName ?? r.skillPackId} note={`skill · v${r.version}`} onRemove={() => removeSkill(r.skillPackId)} />
+              <CartRow key={`s-${r.skillPackId}`} name={packOf(r.skillPackId)?.displayName ?? r.skillPackId} note={`skill · v${r.version}`} disabled={Boolean(yamlError)} onRemove={() => removeSkill(r.skillPackId)} />
             ))}
             {servers.map((e) => (
               <CartRow
                 key={`m-${entryId(e)}`}
                 name={e.displayName ?? nameOf(entryId(e))}
                 note={'connectorRef' in e ? 'connector' : 'laptop only'}
+                disabled={Boolean(yamlError)}
                 onRemove={() => removeServer(entryId(e))}
               />
             ))}
@@ -576,16 +591,21 @@ export function BundleComposer({ draft }: { draft: ComposerDraft | null }) {
                       )}
                     </p>
                   ) : null}
-                  <button type="button" className="btn btn-ghost btn-sm self-start" title="For laptop-only servers and per-app settings" onClick={() => setYaml(stringify(manifest))}>
+                  <button type="button" className="btn btn-ghost btn-sm self-start" title="For laptop-only servers and per-app settings" onClick={() => {
+                      typed.current = manifest
+                      setYaml(stringify(manifest))
+                    }}>
                     Advanced: edit as YAML
                   </button>
                 </div>
               )}
 
-              {missing.map((dep) => (
-                <Notice key={dep} action={packOf(dep) || marketSkill.has(dep) ? { label: `Add ${dep}`, busy: adding !== null, run: () => void addSkill(dep) } : undefined}>
+              {(yamlError ? [] : missing).map((dep) => (
+                <Notice key={dep} action={canAddSkill(dep) ? { label: `Add ${dep}`, busy: adding !== null, run: () => void addSkill(dep) } : undefined}>
                   A skill you picked also needs <b>{dep}</b>.{' '}
-                  {packOf(dep) || marketSkill.has(dep) ? null : (
+                  {canAddSkill(dep) ? null : packOf(dep) ? (
+                    'It is in another review: add it when that finishes.'
+                  ) : (
                     <>
                       It isn’t in your organization or the Marketplace: open the skill under <Link href="/skill-packs">Skill packs</Link> and import its missing dependencies.
                     </>
@@ -597,7 +617,7 @@ export function BundleComposer({ draft }: { draft: ComposerDraft | null }) {
                   {i.message}
                 </p>
               ))}
-              {outdated.map((o) => (
+              {(yamlError ? [] : outdated).map((o) => (
                 <Notice
                   key={o.ref}
                   action={{
@@ -772,7 +792,8 @@ function Heading({ n, title, children }: { n: number; title: string; children: R
   )
 }
 
-function CartRow({ name, note, onRemove }: { name: string; note: string; onRemove: () => void }) {
+/** Disabled while the YAML has an error: a change now would replace the text being fixed. */
+function CartRow({ name, note, disabled, onRemove }: { name: string; note: string; disabled: boolean; onRemove: () => void }) {
   return (
     <div className="flex items-center gap-2 py-1">
       <span className="min-w-0 flex-1">
@@ -781,8 +802,9 @@ function CartRow({ name, note, onRemove }: { name: string; note: string; onRemov
       </span>
       <button
         type="button"
-        className="inline-flex size-7 flex-none cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground hover:bg-secondary hover:text-foreground"
+        className="inline-flex size-7 flex-none cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground hover:bg-secondary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
         aria-label={`Remove ${name}`}
+        disabled={disabled}
         onClick={onRemove}
       >
         <X className="size-4" aria-hidden />

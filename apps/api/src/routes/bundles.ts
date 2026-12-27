@@ -10,7 +10,7 @@ import {
   validOrThrow,
   withAuthoring,
 } from '../catalog/authoring.js'
-import { audienceInput, audienceOptions, bundleRollout, goLive, planAudience, takeOffline } from '../catalog/rollout.js'
+import { audienceInput, audienceOptions, bundleRollout, goLive, planAudience, requireTeams, takeOffline } from '../catalog/rollout.js'
 import { prisma } from '../db.js'
 import { audit } from '../lib/audit.js'
 import { requireAnyProductRole, requireMember, requireProductRole } from '../middleware/session.js'
@@ -41,7 +41,7 @@ bundles.get('/v1/bundles', async (c) => {
 /** Teams and the member count, for choosing who gets a Bundle (editors cannot open People). */
 bundles.get('/v1/bundles/audience-options', async (c) => c.json(await audienceOptions(c.get('member').organizationId)))
 
-// `manifest` also creates the first draft version; it is validated first, so a bad one leaves no empty Bundle.
+// `manifest` also creates the first draft version. It and the audience are checked first, so a bad one leaves no empty Bundle.
 bundles.post('/v1/bundles', async (c) => {
   const body = await c.req.json().catch(() => null)
   const parsed = bundleSchema.safeParse(body)
@@ -59,6 +59,7 @@ bundles.post('/v1/bundles', async (c) => {
   const { audience, ...fields } = parsed.data
   const result = await withAuthoring(async () => {
     const manifest = body.manifest === undefined ? undefined : await validOrThrow(ctx.organizationId, body.manifest)
+    if (audience) await requireTeams(ctx.organizationId, audience)
     const bundle = await prisma.bundle.create({
       data: { organizationId: ctx.organizationId, ...fields, createdByMemberId: ctx.memberId },
     })
