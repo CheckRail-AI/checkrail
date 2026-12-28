@@ -107,6 +107,14 @@ const VENDORS: Vendor[] = [
     ],
   },
   {
+    // Two default entries: the built-in Client Target and its hosted callback.
+    key: 'antigravity',
+    name: 'Antigravity',
+    kind: 'Desktop · no CheckRail Agent needed',
+    match: /antigravity/i,
+    steps: desktop('Antigravity'),
+  },
+  {
     key: 'gemini',
     name: 'Gemini Enterprise',
     kind: 'Hosted · needs client credentials',
@@ -135,6 +143,8 @@ const VENDORS: Vendor[] = [
 ]
 
 const entryText = (e: Entry) => `${e.label ?? ''} ${e.value} ${(e.redirectUris ?? []).join(' ')}`
+/** Names one entry of an AI tool that has several; the exact value when they share a label. */
+const entryName = (e: Entry, all: Entry[]) => (e.label && !all.some((o) => o !== e && o.label === e.label) ? e.label : e.value)
 const grantText = (g: Grant) => `${g.clientName ?? ''} ${g.clientId} ${g.redirectUri ?? ''} ${g.clientTarget ?? ''}`
 /** ADR-0019 §4: exact matches only, the same rule as the verdict. */
 const grantOf = (e: Entry, g: Grant) =>
@@ -515,7 +525,7 @@ export default function AiToolsPage() {
                     })
                   }
                 >
-                  Block{sel.entries.length > 1 ? ` ${e.label ?? e.value}` : ''}
+                  Block{sel.entries.length > 1 ? ` ${entryName(e, sel.entries)}` : ''}
                 </button>
               ))}
             {sel.entries.map((e) => (
@@ -532,7 +542,7 @@ export default function AiToolsPage() {
                 }
               >
                 {e.status === 'blocked' ? 'Unblock' : 'Remove from the list'}
-                {sel.entries.length > 1 ? ` (${e.label ?? e.value})` : ''}
+                {sel.entries.length > 1 ? ` (${entryName(e, sel.entries)})` : ''}
               </button>
             ))}
           </div>
