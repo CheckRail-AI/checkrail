@@ -254,6 +254,9 @@ export async function registerClient(
   }
 }
 
+/** RFC 8707 resource: the server URL without its query, which servers leave out of the resource they advertise. */
+const resourceIndicator = (serverUrl: string) => serverUrl.replace(/[?#].*$/, '')
+
 export function authorizationUrl(
   endpoints: Pick<UpstreamEndpoints, 'authorizationEndpoint'>,
   input: { clientId: string; redirectUri: string; state: string; codeChallenge: string; scopes: string[]; resource: string },
@@ -268,7 +271,7 @@ export function authorizationUrl(
   url.searchParams.set('code_challenge_method', 'S256')
   if (input.scopes.length > 0) url.searchParams.set('scope', input.scopes.join(' '))
   // RFC 8707, which the MCP authorization spec requires of clients.
-  url.searchParams.set('resource', input.resource)
+  url.searchParams.set('resource', resourceIndicator(input.resource))
   return url.toString()
 }
 
@@ -332,7 +335,7 @@ export function exchangeCode(
     code: input.code,
     code_verifier: input.codeVerifier,
     redirect_uri: input.redirectUri,
-    resource: input.resource,
+    resource: resourceIndicator(input.resource),
   })
   return tokenRequest(client, params, fetch, now)
 }
@@ -343,7 +346,7 @@ export function refreshTokens(
   fetch: Fetch,
   now = new Date(),
 ): Promise<UpstreamTokens> {
-  const params = new URLSearchParams({ grant_type: 'refresh_token', refresh_token: input.refreshToken, resource: input.resource })
+  const params = new URLSearchParams({ grant_type: 'refresh_token', refresh_token: input.refreshToken, resource: resourceIndicator(input.resource) })
   if (input.scopes.length > 0) params.set('scope', input.scopes.join(' '))
   return tokenRequest(client, params, fetch, now)
 }
@@ -356,7 +359,7 @@ export function clientCredentialsToken(
   now = new Date(),
 ): Promise<UpstreamTokens> {
   const params = new URLSearchParams({ grant_type: 'client_credentials' })
-  if (input.resource) params.set('resource', input.resource)
+  if (input.resource) params.set('resource', resourceIndicator(input.resource))
   if (input.scopes.length > 0) params.set('scope', input.scopes.join(' '))
   return tokenRequest(client, params, fetch, now)
 }

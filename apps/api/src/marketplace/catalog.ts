@@ -87,12 +87,13 @@ export const CONNECTORS: readonly CatalogConnector[] = [
     docsUrl: 'https://github.com/github/github-mcp-server', verifiedAt: '2026-11-21', site: 'github.com',
   },
   {
-    // offline_access is what gets a refresh token.
+    // offline_access is what gets a refresh token. Without tools=all, v2 hides most tools behind generic
+    // dispatchers that tool policy can't see through.
     slug: 'atlassian', name: 'Atlassian', publisher: 'Atlassian', category: 'Project management',
     description: 'Jira and Confluence',
-    url: 'https://mcp.atlassian.com/v1/mcp/authv2', transport: 'http', signIn: 'org_app',
-    scopes: 'offline_access read:me read:account read:jira-work write:jira-work search:confluence read:confluence-user read:space:confluence read:page:confluence write:page:confluence read:comment:confluence write:comment:confluence read:hierarchical-content:confluence',
-    status: 'ga', docsUrl: 'https://support.atlassian.com/atlassian-rovo-mcp-server/', verifiedAt: '2026-11-21', alsoIn: ['Engineering'],
+    url: 'https://mcp.atlassian.com/v2/mcp?tools=all', transport: 'http', signIn: 'org_app',
+    scopes: 'offline_access read:me read:account read:jira:agent-interface write:jira:agent-interface search:jira:agent-interface read:confluence:agent-interface write:confluence:agent-interface search:confluence:agent-interface',
+    status: 'ga', docsUrl: 'https://support.atlassian.com/atlassian-ai-gateway/docs/supported-tools/', verifiedAt: '2026-12-29', alsoIn: ['Engineering'],
   },
   {
     // Read-only; add chat:write, canvases:write etc. to let agents post.
