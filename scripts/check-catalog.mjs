@@ -8,10 +8,10 @@ import { pathToFileURL } from 'node:url'
 // Node strips the types, so this runs without npm install.
 import { CONNECTORS } from '../apps/api/src/marketplace/catalog.ts'
 
-const TIMEOUT_MS = 15_000
+const TIMEOUT_MS = 10_000
 const MAX_BODY = 64 * 1024
 /** Waits before the second and third try, so a restart or a short outage is not reported. */
-const RETRY_WAITS_MS = [30_000, 120_000]
+const RETRY_WAITS_MS = [10_000, 30_000]
 
 const INITIALIZE = JSON.stringify({
   jsonrpc: '2.0',

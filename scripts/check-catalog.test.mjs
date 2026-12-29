@@ -70,7 +70,7 @@ test('a brief outage is retried; a lasting one is reported with the number of tr
     assert.match(result.detail, why)
   }
   const timeout = async () => { throw new DOMException('timed out', 'TimeoutError') }
-  assert.match((await check(entry('/x'), { fetchFn: timeout, waits: [0] })).detail, /no answer within 15s, after 2 tries/)
+  assert.match((await check(entry('/x'), { fetchFn: timeout, waits: [0] })).detail, /no answer within 10s, after 2 tries/)
 })
 
 test('the report names every failing entry, and vendor text cannot break out of it', () => {

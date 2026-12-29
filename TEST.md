@@ -197,7 +197,7 @@ node --test scripts/check-catalog.test.mjs    # the script's own tests, no netwo
 ```
 
 Asks each MCP server in `apps/api/src/marketplace/catalog.ts` to initialize. Needs Node 24 and internet access, but no `npm install`, keys or running stack.
-A sign-in challenge counts as healthy. Timeouts, dropped connections, 429 and 5xx are tried three times over about 2.5 minutes. It exits 1 and names each entry that failed, and why.
+A sign-in challenge counts as healthy. Timeouts, dropped connections, 429 and 5xx are tried three times over about a minute. It exits 1 and names each entry that failed, and why.
 Entries served by connector-host are listed as not checked; `npm -w @checkrail-ai/connector-host test` covers those.
 It does not sign in, so a pass does not prove that OAuth or the tools work: use **Test with your account** for that. Some vendors also answer 401 on any path, so a wrong path there can pass.
 CI runs it daily, and on demand from **Actions → catalog → Run workflow**.
