@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
+import { ago } from '@/components/ai-tool-requests'
 import { CopyField } from '@/components/connectors/sign-in-setup'
 import { SettingsHeader } from '@/components/section-nav'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -13,6 +14,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { apiFetch, ApiError } from '@/lib/api'
 import { useSession } from '@/lib/session'
+import { saveUpdateCheck, useUpdates } from '@/lib/updates'
 import { useRbacGuard } from '@/lib/use-rbac-guard'
 
 interface OrgInfo {
@@ -26,6 +28,7 @@ interface OrgInfo {
 export default function OrgSettingsPage() {
   const { allowed, loading } = useRbacGuard('admin')
   const { refresh } = useSession()
+  const updates = useUpdates()
   const [org, setOrg] = useState<OrgInfo | null>(null)
   const [name, setName] = useState('')
   const [skillsOverMcp, setSkillsOverMcp] = useState(false)
@@ -80,6 +83,24 @@ export default function OrgSettingsPage() {
       setMessage(enabled ? 'Connected AI tools can now read assigned SkillPacks.' : 'SkillPacks are no longer served to connected AI tools.')
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to update the setting')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function saveUpdates(enabled: boolean) {
+    setSaving(true)
+    setError(null)
+    setMessage(null)
+    try {
+      await saveUpdateCheck(enabled)
+      setMessage(enabled ? 'CheckRail checks for new versions once a day.' : 'CheckRail no longer checks for new versions.')
+    } catch (err) {
+      setError(
+        err instanceof ApiError && err.status === 409
+          ? 'Not saved: this server could not change config.yaml.'
+          : 'Failed to update the setting',
+      )
     } finally {
       setSaving(false)
     }
@@ -189,6 +210,44 @@ export default function OrgSettingsPage() {
               />
             </CardContent>
           </Card>
+
+          {updates ? (
+            <Card>
+              <CardContent className="flex items-start justify-between gap-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="update-check">Check for new versions</Label>
+                  <div id="update-check-help" className="flex flex-col gap-1.5 text-sm text-muted-foreground">
+                    <p className="m-0">
+                      Asks GitHub once a day whether a newer CheckRail is out, and tells admins here. Sends nothing about your organization;
+                      GitHub sees this server’s IP address. When this is off, you won’t hear about security fixes here.
+                    </p>
+                    {updates.locked === 'read_only' ? (
+                      <p className="m-0 text-credential">
+                        This server can’t change its config file, so the switch is locked. Edit <code>config.yaml</code> where you manage it.
+                      </p>
+                    ) : updates.locked === 'invalid' ? (
+                      <p className="m-0 text-credential">
+                        This server can’t read its <code>config.yaml</code>, so the check stays off. Fix the file: it needs{' '}
+                        <code>updateCheck: true</code> or <code>updateCheck: false</code>.
+                      </p>
+                    ) : (
+                      <p className="m-0">
+                        Saved in <code>config.yaml</code> on this server.{' '}
+                        {!updates.enabled ? null : updates.checkedAt ? `Last checked ${ago(updates.checkedAt)}.` : 'GitHub has not answered yet.'}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <Switch
+                  id="update-check"
+                  aria-describedby="update-check-help"
+                  checked={updates.enabled}
+                  disabled={saving || updates.locked !== null}
+                  onCheckedChange={(checked) => void saveUpdates(checked)}
+                />
+              </CardContent>
+            </Card>
+          ) : null}
         </>
       )}
     </div>

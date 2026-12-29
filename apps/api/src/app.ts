@@ -37,6 +37,7 @@ import { toolPolicy } from './routes/tool-policy.js'
 import { home } from './routes/home.js'
 import { publicRoutes } from './routes/public.js'
 import { signup } from './routes/signup.js'
+import { updates } from './routes/updates.js'
 import { version } from './routes/version.js'
 import { CLIENT_IP_HEADER, clientIp } from './middleware/rate-limit.js'
 
@@ -186,6 +187,7 @@ export function buildApp(): Hono {
   app.route('/', checkrailMcp)
   app.route('/', me)
   app.route('/', version)
+  app.route('/', updates)
   app.route('/', signup)
   app.route('/', teams)
   app.route('/', bundles)

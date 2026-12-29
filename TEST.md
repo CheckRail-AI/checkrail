@@ -203,6 +203,14 @@ the console, API and gateway versions. Stop the gateway and reopen it: that row 
 start it with `GIT_SHA=$(git rev-parse HEAD)` to see one. The "different versions" warning appears only with
 `DEPLOYMENT_MODE=self_hosted`. `apps/api/test/version.test.ts` and `apps/admin/test/version.test.ts` cover the logic.
 
+### Update notice, by hand
+
+Needs `DEPLOYMENT_MODE=self_hosted` and an admin. The notice only shows when GitHub has a newer release, so put an older version in the root
+`version.txt` (don't commit it) and restart the API: **Update available** appears above **Settings** in the sidebar and opens the steps.
+**Settings → General → Check for new versions** turns it off and writes `config.yaml` to `BLOB_LOCAL_ROOT` (`apps/api/.blobs` in dev).
+Make that file read-only and reload: the switch is locked. `apps/api/test/updates.test.ts` covers the daily limit, what is sent, the
+security and breaking flags, and the file.
+
 ### Bundles, by hand
 
 The whole flow, with the seed users ([ADR-0033](./docs/adr/0033-one-flow-for-bundles.md)). `apps/admin/e2e/bundle-lifecycle.spec.ts` covers steps 1–3 and 6.
