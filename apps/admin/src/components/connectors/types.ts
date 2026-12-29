@@ -1,3 +1,5 @@
+import { suggestSlug } from '../../lib/skill-pack-slug'
+
 /** Connector shapes as `/v1/connectors` returns them. */
 export type ConnectorStatus = 'draft' | 'needs_sign_in_setup' | 'in_review' | 'enabled' | 'disabled'
 
@@ -138,4 +140,30 @@ export function hostOf(url: string) {
   } catch {
     return url
   }
+}
+
+/**
+ * The Marketplace entry a connector was added from. By URL first, so a second copy keeps its entry
+ * whatever its id; else by id, for one whose URL has changed since.
+ */
+export function entryOf<E extends Pick<CatalogConnector, 'slug' | 'url'>>(c: Pick<Connector, 'slug' | 'url'>, catalog: E[]): E | undefined {
+  return catalog.find((e) => e.url === c.url) ?? catalog.find((e) => e.slug === c.slug)
+}
+
+/** `base` as a connector id nobody has yet: itself, else -2, -3… Ids are at most 63 characters. */
+function freeId(base: string, taken: ReadonlySet<string>): string {
+  if (!taken.has(base)) return base
+  for (let n = 2; ; n++) {
+    const id = `${base.slice(0, 58)}-${n}`
+    if (!taken.has(id)) return id
+  }
+}
+
+/** The id suggested for a copy named `name`: "Stripe EU" → stripe-eu. `fallback` when the name has no usable characters. */
+export const copyId = (name: string, fallback: string, taken: ReadonlySet<string>) => freeId(suggestSlug(name).slice(0, 63) || fallback, taken)
+
+/** Name and id a Marketplace entry starts with: its own, or "Stripe 2" and stripe-2 when its id is taken. */
+export function entryDefaults(e: Pick<CatalogConnector, 'slug' | 'name'>, taken: ReadonlySet<string>): { slug: string; name: string } {
+  const slug = freeId(e.slug, taken)
+  return { slug, name: slug === e.slug ? e.name : `${e.name} ${slug.slice(slug.lastIndexOf('-') + 1)}` }
 }

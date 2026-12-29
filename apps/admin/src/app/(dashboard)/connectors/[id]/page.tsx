@@ -12,7 +12,7 @@ import { TestPanel } from '@/components/connectors/test-panel'
 import { ToolChanges, useToolChanges } from '@/components/connectors/tool-changes'
 import { VendorLogo } from '@/components/connectors/vendor-logo'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { hostOf, type CatalogConnector, type CatalogTool, type Connector, type TeamRef } from '@/components/connectors/types'
+import { entryOf, hostOf, type CatalogConnector, type CatalogTool, type Connector, type TeamRef } from '@/components/connectors/types'
 import { apiFetch, ApiError } from '@/lib/api'
 import { useSession } from '@/lib/session'
 import type { UsageSummary } from '@/lib/usage-types'
@@ -189,7 +189,7 @@ export default function ConnectorDetailPage() {
     const slug = r.connector.slug
     // The Marketplace entry's credential form; a connector not from the catalog has none.
     apiFetch<{ connectors: CatalogConnector[] }>('/v1/marketplace')
-      .then((m) => setCatalogEntry(m.connectors.find((c) => c.slug === slug)))
+      .then((m) => setCatalogEntry(entryOf(r.connector, m.connectors)))
       .catch(() => undefined)
     const catalog = await apiFetch<{ tools: (Omit<CatalogTool, 'name'> & { toolName: string })[] }>(`/v1/mcp-servers/${encodeURIComponent(slug)}/tool-catalog`)
     setTools(catalog.tools.map((t) => ({ ...t, name: t.toolName })))
