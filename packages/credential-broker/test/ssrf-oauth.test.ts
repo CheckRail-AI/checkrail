@@ -12,6 +12,7 @@ import {
   exchangeCode,
   refreshTokens,
   registerClient,
+  resourceFor,
   revokeToken,
   UpstreamOAuthError,
 } from '../src/upstream-oauth.js'
@@ -528,21 +529,12 @@ test('tokenRequest and revokeToken enforce assertOAuthEndpointUrl and revokeToke
   })
 })
 
-test('the resource indicator drops the server URL query at every OAuth step', async () => {
-  const resource = 'https://mcp.example.com/v2/mcp?tools=all'
-  const sent: (string | null)[] = []
-  const fetch = async (_url: unknown, init?: { body?: unknown }) => {
-    sent.push(new URLSearchParams(String(init?.body)).get('resource'))
-    return new Response(JSON.stringify({ access_token: 'a' }))
-  }
-  const client = { clientId: 'c', clientSecret: null, tokenEndpoint: 'https://as.example.com/token', revocationEndpoint: null }
-  const authorize = authorizationUrl(
-    { authorizationEndpoint: 'https://as.example.com/authorize' },
-    { clientId: 'c', redirectUri: 'https://cb', state: 's', codeChallenge: 'x', scopes: [], resource },
-  )
-  sent.push(new URL(authorize).searchParams.get('resource'))
-  await exchangeCode(client, { code: 'c', codeVerifier: 'v', redirectUri: 'https://cb', resource }, fetch as never)
-  await refreshTokens(client, { refreshToken: 'r', resource, scopes: [] }, fetch as never)
-  await clientCredentialsToken(client, { resource, scopes: [] }, fetch as never)
-  assert.deepEqual(sent, Array(4).fill('https://mcp.example.com/v2/mcp'))
+test('resourceFor sends the resource a server with a query advertises, and never another server', async () => {
+  const advertises = (resource?: string) => async () => (resource ? Response.json({ resource }) : new Response(null, { status: 404 }))
+  const atlassian = 'https://mcp.atlassian.com/v2/mcp?tools=all'
+  const huggingFace = 'https://huggingface.co/mcp?login'
+  assert.equal(await resourceFor(atlassian, advertises('https://mcp.atlassian.com/v2/mcp')), 'https://mcp.atlassian.com/v2/mcp')
+  assert.equal(await resourceFor(huggingFace, advertises(huggingFace)), huggingFace)
+  assert.equal(await resourceFor(atlassian, advertises('https://other.example/mcp')), atlassian)
+  assert.equal(await resourceFor(atlassian, advertises()), atlassian)
 })

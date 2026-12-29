@@ -254,8 +254,17 @@ export async function registerClient(
   }
 }
 
-/** RFC 8707 resource: the server URL without its query, which servers leave out of the resource they advertise. */
-const resourceIndicator = (serverUrl: string) => serverUrl.replace(/[?#].*$/, '')
+/**
+ * RFC 8707 resource for a server URL with a query: providers differ on whether it is part of the resource, so
+ * use the one they advertise (RFC 9728). One naming another server is ignored: its tokens are not ours to request.
+ */
+export async function resourceFor(serverUrl: string, fetch: Fetch): Promise<string> {
+  if (!serverUrl.includes('?')) return serverUrl
+  const { origin, pathname, search } = new URL(serverUrl)
+  const prm = await getJson(fetch, `${origin}/.well-known/oauth-protected-resource${pathname.replace(/\/$/, '')}${search}`)
+  const resource = str(prm?.resource)
+  return resource?.split('?')[0] === serverUrl.split('?')[0] ? resource! : serverUrl
+}
 
 export function authorizationUrl(
   endpoints: Pick<UpstreamEndpoints, 'authorizationEndpoint'>,
@@ -271,7 +280,7 @@ export function authorizationUrl(
   url.searchParams.set('code_challenge_method', 'S256')
   if (input.scopes.length > 0) url.searchParams.set('scope', input.scopes.join(' '))
   // RFC 8707, which the MCP authorization spec requires of clients.
-  url.searchParams.set('resource', resourceIndicator(input.resource))
+  url.searchParams.set('resource', input.resource)
   return url.toString()
 }
 
@@ -335,7 +344,7 @@ export function exchangeCode(
     code: input.code,
     code_verifier: input.codeVerifier,
     redirect_uri: input.redirectUri,
-    resource: resourceIndicator(input.resource),
+    resource: input.resource,
   })
   return tokenRequest(client, params, fetch, now)
 }
@@ -346,7 +355,7 @@ export function refreshTokens(
   fetch: Fetch,
   now = new Date(),
 ): Promise<UpstreamTokens> {
-  const params = new URLSearchParams({ grant_type: 'refresh_token', refresh_token: input.refreshToken, resource: resourceIndicator(input.resource) })
+  const params = new URLSearchParams({ grant_type: 'refresh_token', refresh_token: input.refreshToken, resource: input.resource })
   if (input.scopes.length > 0) params.set('scope', input.scopes.join(' '))
   return tokenRequest(client, params, fetch, now)
 }
@@ -359,7 +368,7 @@ export function clientCredentialsToken(
   now = new Date(),
 ): Promise<UpstreamTokens> {
   const params = new URLSearchParams({ grant_type: 'client_credentials' })
-  if (input.resource) params.set('resource', resourceIndicator(input.resource))
+  if (input.resource) params.set('resource', input.resource)
   if (input.scopes.length > 0) params.set('scope', input.scopes.join(' '))
   return tokenRequest(client, params, fetch, now)
 }

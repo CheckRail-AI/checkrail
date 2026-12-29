@@ -6,6 +6,7 @@ import {
   orgDataKey,
   orgTokenAad,
   refreshTokens,
+  resourceFor,
   safeFetch,
   seal,
   tokenAad,
@@ -165,7 +166,7 @@ export async function brokeredToken(
             revocationEndpoint: current.revocationEndpoint,
             authMethod: current.tokenEndpointAuthMethod,
           },
-          { resource: upstream.url ?? '', scopes: requestedScopes },
+          { resource: await resourceFor(upstream.url ?? '', boundedFetch(deps.fetch)), scopes: requestedScopes },
           boundedFetch(deps.fetch),
           deps.now(),
         )
@@ -244,7 +245,7 @@ export async function brokeredToken(
           },
           {
             refreshToken: open(key, current.refreshTokenCiphertext, tokenAad(current, 'refresh')).toString('utf8'),
-            resource: upstream.url ?? '',
+            resource: await resourceFor(upstream.url ?? '', boundedFetch(deps.fetch)),
             scopes: app.scopes,
           },
           boundedFetch(deps.fetch),

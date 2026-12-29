@@ -4,6 +4,7 @@ import {
   clientSecretAad,
   open,
   orgDataKey,
+  resourceFor,
   revokeToken,
   safeFetch,
   seal,
@@ -118,7 +119,7 @@ export async function startLink(
       state,
       codeChallenge: createHash("sha256").update(verifier).digest("base64url"),
       scopes: server.auth?.type === "oauth" ? (server.auth.scopes ?? app.scopes) : app.scopes,
-      resource: server.url!,
+      resource: await resourceFor(server.url!, safeFetch),
     }),
   };
 }
