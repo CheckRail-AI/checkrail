@@ -24,9 +24,10 @@ describe('GET /v1/version', () => {
   const getSession = auth.api.getSession
   let gateway: Server
   let body = '{}'
+  let status = 200
 
   before(async () => {
-    gateway = createServer((req, res) => res.writeHead(req.url === '/health/detail' ? 200 : 404).end(body))
+    gateway = createServer((req, res) => res.writeHead(req.url === '/health/detail' ? status : 404).end(body))
     await new Promise<void>((resolve) => gateway.listen(0, '127.0.0.1', resolve))
   })
   after(() => {
@@ -55,6 +56,9 @@ describe('GET /v1/version', () => {
     // Older gateway: no version in the answer.
     body = JSON.stringify({ ok: true, tunnelConnectedDevices: 0 })
     assert.deepEqual((await read()).gateway, { status: 'ok', version: null, commit: null })
+
+    status = 503
+    assert.deepEqual((await read()).gateway, { status: 'unreachable' })
 
     Object.assign(env, { gatewayInternalUrl: 'http://127.0.0.1:1' })
     assert.deepEqual((await read()).gateway, { status: 'unreachable' })

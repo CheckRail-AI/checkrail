@@ -108,7 +108,8 @@ export function AboutDialog({ open, onOpenChange }: { open: boolean; onOpenChang
           </Row>
         </dl>
         <p className="m-0 text-[13px] text-muted-foreground">
-          Copies the versions above, your organization ID and your browser. No names, emails or keys.
+          Copies the versions above, your browser and your organization ID, which may contain your company’s name. No emails or
+          keys.
         </p>
         <div className="flex flex-wrap items-center justify-end gap-2.5">
           <span role="status" className="text-[13px] text-muted-foreground">

@@ -18,7 +18,10 @@ async function gatewayVersion(): Promise<GatewayVersion> {
   if (!env.gatewayInternalUrl) return { status: 'not_configured' }
   try {
     const res = await fetch(`${env.gatewayInternalUrl}/health/detail`, { signal: AbortSignal.timeout(3000), redirect: 'error' })
-    if (!res.ok) return { status: 'unreachable' }
+    if (!res.ok) {
+      await res.body?.cancel()
+      return { status: 'unreachable' }
+    }
     return { status: 'ok', ...healthDetailSchema.parse(await res.json()) }
   } catch {
     return { status: 'unreachable' }
