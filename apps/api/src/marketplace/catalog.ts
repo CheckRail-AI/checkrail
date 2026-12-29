@@ -534,21 +534,21 @@ export const CONNECTORS: readonly CatalogConnector[] = [
     slug: 'mixpanel', name: 'Mixpanel', publisher: 'Mixpanel', category: 'Data',
     description: 'Product analytics, funnels and retention',
     url: 'https://mcp.mixpanel.com/mcp', transport: 'http', signIn: 'dcr',
-    scopes: '', status: 'ga',
+    scopes: 'projects analysis events insights segmentation retention data:read funnels flows data_definitions agent_flows alerts annotations bookmarks business_context cohorts context custom_alerts custom_events custom_properties dashboard_reports experiments feature_flags metrics user_details', status: 'ga',
     docsUrl: 'https://docs.mixpanel.com/docs/mcp', verifiedAt: '2026-12-29', alsoIn: ['Marketing & email'],
   },
   {
     slug: 'mixpanel-eu', name: 'Mixpanel (EU)', publisher: 'Mixpanel', category: 'Data',
     description: 'Product analytics for projects stored in the EU',
     url: 'https://mcp-eu.mixpanel.com/mcp', transport: 'http', signIn: 'dcr',
-    scopes: '', status: 'ga',
+    scopes: 'projects analysis events insights segmentation retention data:read funnels flows data_definitions agent_flows alerts annotations bookmarks business_context cohorts context custom_alerts custom_events custom_properties dashboard_reports experiments feature_flags metrics user_details', status: 'ga',
     docsUrl: 'https://docs.mixpanel.com/docs/mcp', verifiedAt: '2026-12-29', alsoIn: ['Marketing & email'],
   },
   {
     slug: 'mixpanel-in', name: 'Mixpanel (India)', publisher: 'Mixpanel', category: 'Data',
     description: 'Product analytics for projects stored in India',
     url: 'https://mcp-in.mixpanel.com/mcp', transport: 'http', signIn: 'dcr',
-    scopes: '', status: 'ga',
+    scopes: 'projects analysis events insights segmentation retention data:read funnels flows data_definitions agent_flows alerts annotations bookmarks business_context cohorts context custom_alerts custom_events custom_properties dashboard_reports experiments feature_flags metrics user_details', status: 'ga',
     docsUrl: 'https://docs.mixpanel.com/docs/mcp', verifiedAt: '2026-12-29', alsoIn: ['Marketing & email'],
   },
   {
@@ -583,11 +583,11 @@ export const CONNECTORS: readonly CatalogConnector[] = [
     docsUrl: 'https://developer.calendly.com/calendly-mcp-server', verifiedAt: '2026-12-29', alsoIn: ['Sales & CRM'],
   },
   {
-    // No DCR. Empty asks for the permissions set on the org's Front app.
+    // No DCR. What members can do comes from the permissions set on the org's Front app.
     slug: 'front', name: 'Front', publisher: 'Front', category: 'Support',
     description: 'Shared inboxes, conversations and drafts',
     url: 'https://mcp.frontapp.com/mcp', transport: 'http', signIn: 'org_app',
-    scopes: '', status: 'ga',
+    scopes: 'feature:mcp', status: 'ga',
     docsUrl: 'https://dev.frontapp.com/docs/mcp-server', verifiedAt: '2026-12-29',
   },
   {
@@ -603,7 +603,7 @@ export const CONNECTORS: readonly CatalogConnector[] = [
     slug: 'grafana-cloud', name: 'Grafana Cloud', publisher: 'Grafana Labs', category: 'Engineering',
     description: 'Dashboards, metrics, logs and alerts',
     url: 'https://mcp.grafana.com/mcp', transport: 'http', signIn: 'dcr',
-    scopes: '', status: 'preview',
+    scopes: 'grafana:read grafana:query grafana:write', status: 'preview',
     docsUrl: 'https://grafana.com/docs/grafana-cloud/ai-tools/mcp-servers/cloud-mcp/', verifiedAt: '2026-12-29', alsoIn: ['Data'],
   },
   // Known but not addable yet; shown greyed out with the reason.
