@@ -552,7 +552,7 @@ export const CONNECTORS: readonly CatalogConnector[] = [
     docsUrl: 'https://docs.mixpanel.com/docs/mcp', verifiedAt: '2026-12-29', alsoIn: ['Marketing & email'],
   },
   {
-    // No DCR. `write` is Classic User OAuth's read and write scope; use `read` to keep agents off writes.
+    // No DCR. `write` is Classic User OAuth's read and write scope; use `read` to keep Agent Clients off writes.
     slug: 'pagerduty', name: 'PagerDuty', publisher: 'PagerDuty', category: 'Engineering',
     description: 'Incidents, on-call schedules and services',
     url: 'https://mcp.pagerduty.com/mcp', transport: 'http', signIn: 'org_app',
@@ -567,7 +567,7 @@ export const CONNECTORS: readonly CatalogConnector[] = [
     docsUrl: 'https://docs.pagerduty.com/ai-automation/advance/pagerduty-mcp-server', verifiedAt: '2026-12-29', alsoIn: ['Support'],
   },
   {
-    // Read-only; drop `.read` from the invoices, payments, banktransactions, manualjournals and contacts scopes to let agents write.
+    // Read-only; drop `.read` from the invoices, payments, banktransactions, manualjournals and contacts scopes to let Agent Clients write.
     // A PKCE app: a client ID and no secret.
     slug: 'xero', name: 'Xero', publisher: 'Xero', category: 'Finance',
     description: 'Invoices, contacts, bank transactions and reports',

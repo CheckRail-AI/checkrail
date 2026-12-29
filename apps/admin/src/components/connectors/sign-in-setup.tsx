@@ -291,7 +291,7 @@ const PROVIDERS: {
       { text: 'In Google Cloud console, in a project your organization owns, enable the BigQuery API.' },
       { text: 'Open IAM and give the people who will use it these roles: MCP Tool User, BigQuery Job User and BigQuery Data Viewer.' },
       { text: 'Open Google Auth Platform › Branding and set up the consent screen. Under Audience choose Internal, so only your Workspace accounts can sign in.' },
-      { text: 'Open Data Access › Add or remove scopes › Manually add scopes, and add:', copy: scopes.join(' ') },
+      { text: 'Open Data Access › Add or remove scopes › Manually add scopes, and add:', copy: scopes.join(' ') || 'https://www.googleapis.com/auth/bigquery' },
       { text: 'Open Clients › Create client, choose Web application, and add this under Authorized redirect URIs:', copy: callbackUrl },
       { text: 'Copy the Client ID and Client secret into the fields below, and click Save OAuth app.' },
     ],
