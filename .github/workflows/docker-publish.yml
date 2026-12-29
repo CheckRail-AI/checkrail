@@ -24,6 +24,7 @@ on:
       - 'scripts/third-party-notices.mjs'
       - 'scripts/third-party-notices.test.mjs'
       - 'LICENSE'
+      - 'version.txt'
       - 'package.json'
       - 'package-lock.json'
       - 'tsconfig.json'
@@ -176,6 +177,8 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.tags.outputs.tags }}
+          build-args: |
+            GIT_SHA=${{ github.sha }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.licenses=AGPL-3.0-only
