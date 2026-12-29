@@ -373,8 +373,10 @@ export async function changeConnectorUrl(actor: Actor, idOrSlug: string, url: st
   if (scopes && connector.authType !== 'oauth') throw new AuthoringError('invalid_request', 400, 'only a connector members sign in to has scopes to change')
   const { organizationId } = actor
   const originMoved = movesOrigin(connector.url, url)
-  const nextScopes = scopes ?? connector.scopes
-  const scopesChanged = [...new Set(nextScopes)].sort().join(' ') !== [...new Set(connector.scopes)].sort().join(' ')
+  const before = new Set(connector.scopes)
+  const after = new Set(scopes ?? connector.scopes)
+  const scopesChanged = before.size !== after.size || [...after].some((s) => !before.has(s))
+  const nextScopes = scopesChanged ? [...after] : connector.scopes
   const signInMoved = originMoved || scopesChanged
   const app = await prisma.upstreamOAuthApp.findUnique({ where: { organizationId_mcpServerId: { organizationId, mcpServerId: connector.slug } } })
   // Provider calls, so outside the transaction, and before the swap so no token reaches the new url. A lost race below costs a relink, never a leak.
@@ -393,7 +395,7 @@ export async function changeConnectorUrl(actor: Actor, idOrSlug: string, url: st
       }
       if (oauthAppRemoved) await tx.upstreamOAuthApp.delete({ where: { id: app.id } })
       // A cached org token was minted for the old url: never replay it to a new one.
-      else await tx.upstreamOAuthApp.update({ where: { id: app.id }, data: { accessTokenCiphertext: null, accessTokenExpiresAt: null, scopes: nextScopes, ...(signInMoved ? { lockdownConfirmed: [] } : {}) } })
+      else await tx.upstreamOAuthApp.update({ where: { id: app.id }, data: { accessTokenCiphertext: null, accessTokenExpiresAt: null, ...(scopesChanged ? { scopes: nextScopes } : {}), ...(signInMoved ? { lockdownConfirmed: [] } : {}) } })
     }
     // Read inside the transaction, so the frozen record shows the sign-in the new url really has.
     const report = await connectorRiskReport({ ...connector, url, scopes: nextScopes }, tx)
