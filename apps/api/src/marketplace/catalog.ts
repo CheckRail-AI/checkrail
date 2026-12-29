@@ -388,28 +388,75 @@ export const CONNECTORS: readonly CatalogConnector[] = [
     hosted: true,
   },
   // The org creates an OAuth app at the vendor; the steps are in the admin's sign-in setup.
+  // Google Workspace: scopes are the ones Google documents per server. /mcp/v1self is Google's endpoint for
+  // hosts without MCP form elicitation, which the gateway does not relay: it leaves out the tools that always
+  // ask the user first (send email, share a file, delete an event). ponytail: upgrade path is relaying
+  // elicitation in the gateway, then moving these to /mcp/v1.
   {
-    // Google's documented scopes. Developer preview: the Cloud project must be in the Workspace Developer Preview Program.
+    // gmail.modify is for labels, trash and spam. create_filter also needs gmail.settings.basic, left out on purpose.
     slug: 'gmail', name: 'Gmail', publisher: 'Google', category: 'Productivity',
     description: 'Search, read, label and draft email (no sending)',
-    url: 'https://gmailmcp.googleapis.com/mcp/v1', transport: 'http', signIn: 'org_app',
-    scopes: 'https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose', status: 'preview',
-    docsUrl: 'https://developers.google.com/workspace/gmail/api/guides/configure-mcp-server', verifiedAt: '2026-11-22', alsoIn: ['Sales & CRM'], site: 'mail.google.com',
+    url: 'https://gmailmcp.googleapis.com/mcp/v1self', transport: 'http', signIn: 'org_app',
+    scopes: 'https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/gmail.modify', status: 'ga',
+    docsUrl: 'https://developers.google.com/workspace/gmail/api/guides/configure-mcp-server', verifiedAt: '2026-12-29', alsoIn: ['Sales & CRM'], site: 'mail.google.com',
   },
   {
-    // Google's documented scopes are read and free/busy; the write tools may also need calendar.events (unconfirmed).
     slug: 'google-calendar', name: 'Google Calendar', publisher: 'Google', category: 'Productivity',
     description: 'Find free time and manage events',
-    url: 'https://calendarmcp.googleapis.com/mcp/v1', transport: 'http', signIn: 'org_app',
-    scopes: 'https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events.freebusy https://www.googleapis.com/auth/calendar.events.readonly', status: 'preview',
-    docsUrl: 'https://developers.google.com/workspace/calendar/api/guides/configure-mcp-server', verifiedAt: '2026-11-22', alsoIn: ['Sales & CRM'], site: 'calendar.google.com',
+    url: 'https://calendarmcp.googleapis.com/mcp/v1self', transport: 'http', signIn: 'org_app',
+    scopes: 'https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events.freebusy https://www.googleapis.com/auth/calendar.events.readonly https://www.googleapis.com/auth/calendar.events', status: 'ga',
+    docsUrl: 'https://developers.google.com/workspace/calendar/api/guides/configure-mcp-server', verifiedAt: '2026-12-29', alsoIn: ['Sales & CRM'], site: 'calendar.google.com',
   },
   {
     slug: 'google-drive', name: 'Google Drive', publisher: 'Google', category: 'Productivity',
     description: 'Search, read and create files',
-    url: 'https://drivemcp.googleapis.com/mcp/v1', transport: 'http', signIn: 'org_app',
-    scopes: 'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file', status: 'preview',
-    docsUrl: 'https://developers.google.com/workspace/drive/api/guides/configure-mcp-server', verifiedAt: '2026-11-22', site: 'drive.google.com',
+    url: 'https://drivemcp.googleapis.com/mcp/v1self', transport: 'http', signIn: 'org_app',
+    scopes: 'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file', status: 'ga',
+    docsUrl: 'https://developers.google.com/workspace/drive/api/guides/configure-mcp-server', verifiedAt: '2026-12-29', site: 'drive.google.com',
+  },
+  {
+    slug: 'google-sheets', name: 'Google Sheets', publisher: 'Google', category: 'Productivity',
+    description: 'Read and edit spreadsheets',
+    url: 'https://sheetsmcp.googleapis.com/mcp/v1self', transport: 'http', signIn: 'org_app',
+    scopes: 'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/spreadsheets.readonly https://www.googleapis.com/auth/spreadsheets', status: 'ga',
+    docsUrl: 'https://developers.google.com/workspace/guides/configure-mcp-servers', verifiedAt: '2026-12-29', alsoIn: ['Data'], site: 'sheets.google.com',
+  },
+  {
+    slug: 'google-docs', name: 'Google Docs', publisher: 'Google', category: 'Productivity',
+    description: 'Read and edit documents',
+    url: 'https://docsmcp.googleapis.com/mcp/v1self', transport: 'http', signIn: 'org_app',
+    scopes: 'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/documents.readonly https://www.googleapis.com/auth/documents', status: 'ga',
+    docsUrl: 'https://developers.google.com/workspace/guides/configure-mcp-servers', verifiedAt: '2026-12-29', site: 'docs.google.com',
+  },
+  {
+    slug: 'google-slides', name: 'Google Slides', publisher: 'Google', category: 'Productivity',
+    description: 'Read and edit presentations',
+    url: 'https://slidesmcp.googleapis.com/mcp/v1self', transport: 'http', signIn: 'org_app',
+    scopes: 'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/presentations.readonly https://www.googleapis.com/auth/presentations', status: 'ga',
+    docsUrl: 'https://developers.google.com/workspace/guides/configure-mcp-servers', verifiedAt: '2026-12-29', site: 'slides.google.com',
+  },
+  {
+    // Without the create and membership scopes: the tools that use them are not on /mcp/v1self.
+    slug: 'google-chat', name: 'Google Chat', publisher: 'Google', category: 'Productivity',
+    description: 'Search and read conversations (no sending)',
+    url: 'https://chatmcp.googleapis.com/mcp/v1self', transport: 'http', signIn: 'org_app',
+    scopes: 'https://www.googleapis.com/auth/chat.spaces.readonly https://www.googleapis.com/auth/chat.memberships.readonly https://www.googleapis.com/auth/chat.messages.readonly https://www.googleapis.com/auth/chat.users.readstate https://www.googleapis.com/auth/chat.users.spacesettings', status: 'ga',
+    docsUrl: 'https://developers.google.com/workspace/guides/configure-mcp-servers', verifiedAt: '2026-12-29', site: 'chat.google.com',
+  },
+  {
+    slug: 'google-tasks', name: 'Google Tasks', publisher: 'Google', category: 'Productivity',
+    description: 'Task lists and to-dos',
+    url: 'https://tasksmcp.googleapis.com/mcp/v1self', transport: 'http', signIn: 'org_app',
+    scopes: 'https://www.googleapis.com/auth/tasks.readonly https://www.googleapis.com/auth/tasks', status: 'ga',
+    docsUrl: 'https://developers.google.com/workspace/guides/configure-mcp-servers', verifiedAt: '2026-12-29', alsoIn: ['Project management'], site: 'tasks.google.com',
+  },
+  {
+    // The People API server never asks for approval, so it has no /mcp/v1self.
+    slug: 'google-contacts', name: 'Google Contacts', publisher: 'Google', category: 'Productivity',
+    description: 'Look up contacts and people in your directory',
+    url: 'https://people.googleapis.com/mcp/v1', transport: 'http', signIn: 'org_app',
+    scopes: 'https://www.googleapis.com/auth/directory.readonly https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/contacts.readonly', status: 'ga',
+    docsUrl: 'https://developers.google.com/workspace/guides/configure-mcp-servers', verifiedAt: '2026-12-29', alsoIn: ['Sales & CRM'], site: 'contacts.google.com',
   },
   {
     // HubSpot sets scopes from the server\'s tools at install time, so none are requested.

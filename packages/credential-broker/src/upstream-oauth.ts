@@ -269,6 +269,12 @@ export function authorizationUrl(
   if (input.scopes.length > 0) url.searchParams.set('scope', input.scopes.join(' '))
   // RFC 8707, which the MCP authorization spec requires of clients.
   url.searchParams.set('resource', input.resource)
+  // Google sends a refresh token only for offline access, and on a repeat sign-in only after a new consent.
+  // Without one the link dies with its first access token, after an hour.
+  if (url.hostname === 'accounts.google.com') {
+    url.searchParams.set('access_type', 'offline')
+    url.searchParams.set('prompt', 'consent')
+  }
   return url.toString()
 }
 
