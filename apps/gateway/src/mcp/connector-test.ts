@@ -3,6 +3,7 @@ import { connectorServer } from '@checkrail-ai/manifest-schema'
 import type { AdvertisedTool } from '@checkrail-ai/mcp-governance'
 import { UpstreamUrlBlockedError } from '../upstream/ssrf.js'
 import { connectorDefinition, upstreamFromManifest, type UpstreamConfig } from '../upstream/resolve.js'
+import { withApprovals } from '../upstream/approvals.js'
 import type { BrokeredToken } from '../upstream/broker.js'
 import type { McpServer as ConnectorRow } from '../../../api/src/generated/client.js'
 import { connectWithin, ORG_TOOL_CAP } from './org-endpoint.js'
@@ -120,7 +121,8 @@ export async function testConnector(row: ConnectorRow, deps: ConnectorTestDeps):
   let tools: AdvertisedTool[] = []
   let client: Awaited<ReturnType<ConnectorTestDeps['connect']>> | undefined
   try {
-    client = await connectWithin(deps.connect(upstream), TEST_TIMEOUT_MS, 'timeout')
+    // At the full address: the admin reviews, and writes tool rules for, every tool an app can reach.
+    client = await connectWithin(deps.connect(withApprovals(upstream)), TEST_TIMEOUT_MS, 'timeout')
     let cursor: string | undefined
     for (let page = 0; page < MAX_PAGES; page++) {
       const result = await withTimeout(client.listTools(cursor ? { cursor } : undefined), TEST_TIMEOUT_MS)

@@ -20,6 +20,8 @@ export interface UpstreamConfig {
   args: string[]
   env: Record<string, string>
   auth?: UpstreamAuth
+  /** Declare form elicitation upstream and hand its approval prompts to the caller (see approvals.ts). */
+  relayApprovals?: boolean
 }
 
 function authHeaders(auth: UpstreamAuth | undefined): Record<string, string> {

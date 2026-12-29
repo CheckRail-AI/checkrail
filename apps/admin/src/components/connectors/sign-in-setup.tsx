@@ -186,6 +186,9 @@ const PROVIDERS: {
       { text: 'Open Google Auth Platform › Branding and set up the consent screen. Under Audience choose Internal, so only your Workspace accounts can sign in.' },
       { text: 'Open Data Access › Add or remove scopes › Manually add scopes, and add:', copy: scopes.join(' ') },
       { text: 'Open Clients › Create client, choose Web application, and add this under Authorized redirect URIs:', copy: callbackUrl },
+      ...(scopes.some((s) => s.endsWith('/chat.messages.create'))
+        ? [{ text: 'To let agents post in Chat, open Google Chat API › Manage › Configuration, set App name to “Chat MCP”, add any avatar URL and a description, turn off Enable interactive features, and click Save.' }]
+        : []),
       { text: 'On the same client, select Use this client for an AI-powered agent. Without it, Google refuses every tool call with “invalid token”.' },
       { text: 'Copy the Client ID and Client secret into the fields below, and click Save OAuth app.' },
     ],

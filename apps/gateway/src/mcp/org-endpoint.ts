@@ -1,5 +1,5 @@
 import { Client } from '@modelcontextprotocol/client'
-import { createMcpHandler, McpServer, type McpServerFactory, type ToolAnnotations } from '@modelcontextprotocol/server'
+import { createMcpHandler, McpServer, type McpServerFactory, type ServerContext, type ToolAnnotations } from '@modelcontextprotocol/server'
 import type { Context } from 'hono'
 import {
   calledToolName,
@@ -14,6 +14,7 @@ import { toolCatalog } from '../catalog.js'
 import { emitInvocationEvents, type InvocationEventInput } from '../events/emit.js'
 import type { OrgPrincipal } from '../middleware/org.js'
 import { env } from '../env.js'
+import { listsPartially, withApprovals } from '../upstream/approvals.js'
 import { brokeredToken } from '../upstream/broker.js'
 import { resolveOrgServers, type OrgServer, type UpstreamConfig } from '../upstream/resolve.js'
 import { normalizeMcpResponse } from './ingress.js'
@@ -108,6 +109,9 @@ export const META_TOOLS = [FIND_TOOLS, CALL_READ_TOOL, CALL_TOOL]
 /** Per-server catalogue, listed in overflow only: `{serverId}__list`. */
 export const SERVER_LIST_TOOL = 'list'
 const FIND_LIMIT = 10
+
+/** Call an allowed tool; `request` carries the user's answer when the app calls again after an approval prompt. */
+type CallTool = (tool: AggregatedTool, args: Record<string, unknown>, request: ServerContext) => ReturnType<typeof callAndRecord>
 
 const isReadOnly = (tool: ListedTool) => isReadOnlyTool(tool)
 
@@ -351,11 +355,12 @@ export function createOrgEndpointFactory(ctx: OrgEndpointContext): McpServerFact
     const connected = await Promise.all(
       remote.map(async (server) => {
         try {
-          const client = await connectWithin(connect(server.upstream), UPSTREAM_TIMEOUT_MS)
+          const upstream = ctx.ingress.canApprove ? withApprovals(server.upstream) : server.upstream
+          const client = await connectWithin(connect(upstream), UPSTREAM_TIMEOUT_MS)
           ctx.onUpstreamClient?.(client)
           const { tools: rawTools } = await withTimeout(client.listTools(), UPSTREAM_TIMEOUT_MS)
           // Captured before the serving cap, so tools past it are not seen as removed (bounded by MAX_CATALOG_TOOLS).
-          if (server.upstream.id !== CHECKRAIL_SERVER_ID) ctx.recordCatalog?.(server.upstream.id, catalogTools(server.upstream.id, rawTools))
+          if (server.upstream.id !== CHECKRAIL_SERVER_ID && !listsPartially(upstream)) ctx.recordCatalog?.(server.upstream.id, catalogTools(server.upstream.id, rawTools))
           const { unique: tools, duplicateNames, duplicates } = deduplicateUpstreamTools(rawTools)
           return { serverId: server.upstream.id, client, tools, duplicateNames, duplicates }
         } catch (error) {
@@ -462,9 +467,9 @@ export function createOrgEndpointFactory(ctx: OrgEndpointContext): McpServerFact
       }
       return null
     }
-    const call = (tool: AggregatedTool, args: Record<string, unknown>) =>
+    const call: CallTool = (tool, args, request) =>
       // The API records checkrail calls itself, with the Agent Client and grant.
-      callAndRecord(clients.get(tool.serverId)!, tool.serverId, tool.upstreamName, args, tool.serverId === CHECKRAIL_SERVER_ID ? { ...ctx, recordToolCall: () => {} } : ctx)
+      callAndRecord(clients.get(tool.serverId)!, tool.serverId, tool.upstreamName, args, tool.serverId === CHECKRAIL_SERVER_ID ? { ...ctx, recordToolCall: () => {} } : ctx, request)
     // tools/list keeps registration order. list_servers, the meta-tools, per-server lists,
     // the skill tools and connect_account come first, so a client that truncates from the end keeps the way to the rest.
     if (overflow) {
@@ -511,7 +516,7 @@ export function createOrgEndpointFactory(ctx: OrgEndpointContext): McpServerFact
         server.registerTool(
           tool.name,
           { description: tool.description, inputSchema: inputSchemaFor(tool.inputSchema), annotations: tool.annotations },
-          (args) => call(tool, args),
+          (args, request) => call(tool, args, request),
         ),
       )
     }
@@ -587,7 +592,7 @@ function registerMetaTools(
   registered: Set<string>,
   all: AggregatedTool[],
   denied: { name: string; serverId: string; toolName: string }[],
-  call: (tool: AggregatedTool, args: Record<string, unknown>) => ReturnType<typeof callAndRecord>,
+  call: CallTool,
   resolveUnlistedCheckrailRefusal: (exposedName: string) => ReturnType<typeof refuseByPolicy> | null,
   ctx: OrgEndpointContext,
 ): void {
@@ -616,9 +621,9 @@ function registerMetaTools(
   })
   const dispatch =
     (readOnly: boolean) =>
-    async ({ name, arguments: args }: { name: string; arguments?: Record<string, unknown> }) => {
+    async ({ name, arguments: args }: { name: string; arguments?: Record<string, unknown> }, request: ServerContext) => {
       const tool = byName.get(name)
-      if (tool && (!readOnly || isReadOnly(tool))) return call(tool, args ?? {})
+      if (tool && (!readOnly || isReadOnly(tool))) return call(tool, args ?? {}, request)
       if (tool) return toolError(`${name} is not marked read-only by its server. Run it with ${CALL_TOOL}.`)
       const refused = denied.find((d) => d.name === name)
       if (refused) return refuseByPolicy(refused.serverId, refused.toolName, ctx)

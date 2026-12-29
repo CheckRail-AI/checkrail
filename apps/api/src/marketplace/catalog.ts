@@ -389,13 +389,13 @@ export const CONNECTORS: readonly CatalogConnector[] = [
   },
   // The org creates an OAuth app at the vendor; the steps are in the admin's sign-in setup.
   // Google Workspace: scopes are the ones Google documents per server. /mcp/v1self is Google's endpoint for
-  // hosts without MCP form elicitation, which the gateway does not relay: it leaves out the tools that always
-  // ask the user first (send email, share a file, delete an event). ponytail: upgrade path is relaying
-  // elicitation in the gateway, then moving these to /mcp/v1.
+  // hosts without MCP form elicitation: it leaves out the tools that always ask the user first (send email, share
+  // a file, delete an event). The gateway calls /mcp/v1 instead for AI apps that can show Google's approval
+  // prompt (apps/gateway/src/upstream/approvals.ts), so scopes cover the full tool list.
   {
     // gmail.modify is for labels, trash and spam. create_filter also needs gmail.settings.basic, left out on purpose.
     slug: 'gmail', name: 'Gmail', publisher: 'Google', category: 'Productivity',
-    description: 'Search, read, label and draft email (no sending)',
+    description: 'Search, read, label, draft and send email',
     url: 'https://gmailmcp.googleapis.com/mcp/v1self', transport: 'http', signIn: 'org_app',
     scopes: 'https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/gmail.modify', status: 'ga',
     docsUrl: 'https://developers.google.com/workspace/gmail/api/guides/configure-mcp-server', verifiedAt: '2026-12-29', alsoIn: ['Sales & CRM'], site: 'mail.google.com',
@@ -436,11 +436,10 @@ export const CONNECTORS: readonly CatalogConnector[] = [
     docsUrl: 'https://developers.google.com/workspace/guides/configure-mcp-servers', verifiedAt: '2026-12-29', site: 'slides.google.com',
   },
   {
-    // Without the create and membership scopes: the tools that use them are not on /mcp/v1self.
     slug: 'google-chat', name: 'Google Chat', publisher: 'Google', category: 'Productivity',
-    description: 'Search and read conversations (no sending)',
+    description: 'Search, read and send messages',
     url: 'https://chatmcp.googleapis.com/mcp/v1self', transport: 'http', signIn: 'org_app',
-    scopes: 'https://www.googleapis.com/auth/chat.spaces.readonly https://www.googleapis.com/auth/chat.memberships.readonly https://www.googleapis.com/auth/chat.messages.readonly https://www.googleapis.com/auth/chat.users.readstate https://www.googleapis.com/auth/chat.users.spacesettings', status: 'ga',
+    scopes: 'https://www.googleapis.com/auth/chat.spaces.readonly https://www.googleapis.com/auth/chat.memberships.readonly https://www.googleapis.com/auth/chat.messages.readonly https://www.googleapis.com/auth/chat.messages.create https://www.googleapis.com/auth/chat.users.readstate https://www.googleapis.com/auth/chat.users.spacesettings https://www.googleapis.com/auth/chat.memberships https://www.googleapis.com/auth/chat.messages.reactions.create https://www.googleapis.com/auth/chat.spaces.create', status: 'ga',
     docsUrl: 'https://developers.google.com/workspace/guides/configure-mcp-servers', verifiedAt: '2026-12-29', site: 'chat.google.com',
   },
   {
