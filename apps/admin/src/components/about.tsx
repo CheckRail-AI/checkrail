@@ -116,7 +116,7 @@ export function AboutDialog({ open, onOpenChange }: { open: boolean; onOpenChang
                   ? 'GitHub did not answer'
                   : updates.releases[0]
                     ? `v${updates.releases[0].version} available`
-                    : updates.current
+                    : /^\d+\.\d+\.\d+$/.test(updates.current ?? '')
                       ? 'Up to date'
                       : 'Unknown'}
             </Row>

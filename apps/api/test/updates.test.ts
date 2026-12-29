@@ -19,6 +19,7 @@ describe('releases', () => {
   const list = parseReleases([
     release('v0.9.0', '### Fixed\n\n* **security:** refuse a forged header ([#1](https://x))\n* **api:** other'),
     release('v0.10.0', '### ⚠ BREAKING CHANGES\n\n* **api:** set NEW_VAR'),
+    release('v0.7.0', '### Breaking changes\n\n* edited by hand'),
     release('v0.8.0', '### Fixed\n\n* **docs:** explain **security:** scopes'),
     release('v0.11.0', '', { draft: true }),
     release('v0.12.0-rc.1'),
@@ -32,6 +33,7 @@ describe('releases', () => {
         ['0.10.0', false, true],
         ['0.9.0', true, false],
         ['0.8.0', false, false],
+        ['0.7.0', false, true],
       ],
     )
   })
@@ -100,6 +102,15 @@ describe('config.yaml', () => {
     await saveUpdateCheck(false)
     assert.deepEqual(await readInstallConfig(), { updateCheck: false, locked: null })
     assert.match(await readFile(file, 'utf8'), /^# .*console.*\n+updateCheck: false\n$/)
+  })
+
+  it('can be saved when it only says null', async () => {
+    for (const text of ['null\n', '~\n', '# ours\n']) {
+      await writeFile(file, text)
+      assert.deepEqual(await readInstallConfig(), { updateCheck: true, locked: null }, text)
+      await saveUpdateCheck(false)
+      assert.deepEqual(await readInstallConfig(), { updateCheck: false, locked: null }, text)
+    }
   })
 
   it("keeps the operator's comments and other keys", async () => {

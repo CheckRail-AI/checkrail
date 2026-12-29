@@ -40,7 +40,7 @@ export function parseReleases(json: unknown): Release[] {
       url: `https://github.com/${REPO}/releases/tag/${r.tag_name}`,
       // release-please writes "* **security:** …" for a fix(security) commit, and a "⚠ BREAKING CHANGES" heading.
       security: /^[*-] \*\*[^*\n]*\bsecurity\b[^*\n]*:\*\*/im.test(r.body ?? ''),
-      breaking: /^#+ .*BREAKING CHANGE/m.test(r.body ?? ''),
+      breaking: /^#+ .*BREAKING CHANGE/im.test(r.body ?? ''),
     }))
     .sort((a, b) => compare(b.version, a.version))
 }
