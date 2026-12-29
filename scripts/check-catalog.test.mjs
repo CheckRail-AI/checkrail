@@ -14,7 +14,7 @@ const server = createServer((req, res) => {
   if (status) return res.writeHead(status, status === 308 ? { location: 'https://new.example/mcp' } : {}).end()
   if (req.url === '/json') return res.writeHead(200, JSON_TYPE).end(INIT)
   // Held open after the answer, as streaming servers may do.
-  if (req.url === '/stream') return res.writeHead(200, { 'content-type': 'text/event-stream' }).write(`event: message\ndata: ${INIT}\n\n`)
+  if (req.url === '/stream') return res.writeHead(200, { 'content-type': 'Text/Event-Stream; charset=utf-8' }).write(`event: message\ndata: ${INIT}\n\n`)
   if (req.url === '/html') return res.writeHead(200, { 'content-type': 'text/html' }).end('<html>domain for sale</html>')
   if (req.url === '/rpc-error') return res.writeHead(200, JSON_TYPE).end('{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"server retired"}}')
   if (req.url === '/bot-wall') return res.writeHead(403, { 'cf-mitigated': 'challenge' }).end()
@@ -69,6 +69,8 @@ test('a brief outage is retried; a lasting one is reported with the number of tr
     assert.equal(result.ok, false)
     assert.match(result.detail, why)
   }
+  const allAddressesFail = async () => { throw new TypeError('fetch failed', { cause: new AggregateError([Object.assign(new Error('x'), { code: 'ECONNREFUSED' })]) }) }
+  assert.match((await probe(entry('/x'), allAddressesFail)).detail, /could not connect: ECONNREFUSED/)
   const timeout = async () => { throw new DOMException('timed out', 'TimeoutError') }
   assert.match((await check(entry('/x'), { fetchFn: timeout, waits: [0] })).detail, /no answer within 10s, after 2 tries/)
 })

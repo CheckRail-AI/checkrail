@@ -20,9 +20,11 @@ const INITIALIZE = JSON.stringify({
   params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'catalog-check', version: '1.0.0' } },
 })
 
+const isEventStream = (res) => /^text\/event-stream\b/i.test(res.headers.get('content-type') ?? '')
+
 /** The initialize reply, from a JSON body or an event stream the server may hold open. */
 async function readReply(res) {
-  const sse = res.headers.get('content-type')?.includes('text/event-stream')
+  const sse = isEventStream(res)
   const decoder = new TextDecoder()
   let text = ''
   for await (const chunk of res.body ?? []) {
@@ -64,14 +66,13 @@ export async function probe(entry, fetchFn = fetch) {
     // A bot wall also answers 403, and says so; a missing API key does not.
     if (status === 403 && entry.signIn === 'headers' && !res.headers.has('cf-mitigated')) return done({ ok: true, detail: 'asks for its API key (HTTP 403)' })
     if (status === 403) return done({ ok: false, detail: 'refused the request (HTTP 403); it may be blocking this network' })
-    if (status >= 300 && status < 400) return done({ ok: false, detail: `redirects (HTTP ${status}) to ${res.headers.get('location') ?? 'an unnamed address'}; the gateway does not follow redirects` })
+    if (status >= 300 && status < 400) return done({ ok: false, detail: `redirects (HTTP ${status}) to ${res.headers.get('location')?.slice(0, 200) ?? 'an unnamed address'}; the gateway does not follow redirects` })
     if (status === 404 || status === 410) return done({ ok: false, detail: `nothing at this address (HTTP ${status})` })
     if (status === 429) return done({ ok: false, retry: true, detail: 'rate limited (HTTP 429)' })
     if (status >= 500) return done({ ok: false, retry: true, detail: `server error (HTTP ${status})` })
     if (!res.ok) return done({ ok: false, detail: `unexpected answer (HTTP ${status})` })
     if (sse) {
-      const stream = res.headers.get('content-type')?.includes('text/event-stream')
-      return done(stream ? { ok: true, detail: 'opens an event stream' } : { ok: false, detail: `HTTP ${status}, but not an event stream` })
+      return done(isEventStream(res) ? { ok: true, detail: 'opens an event stream' } : { ok: false, detail: `HTTP ${status}, but not an event stream` })
     }
     const reply = await readReply(res)
     if (reply?.result?.protocolVersion) return { ok: true, detail: 'answers MCP initialize' }
@@ -79,7 +80,9 @@ export async function probe(entry, fetchFn = fetch) {
     return { ok: false, detail: `HTTP ${status}, but not an MCP answer` }
   } catch (error) {
     if (error?.name === 'TimeoutError') return { ok: false, retry: true, detail: `no answer within ${TIMEOUT_MS / 1000}s` }
-    return { ok: false, retry: true, detail: `could not connect: ${error?.cause?.code ?? error?.cause?.message ?? error?.message ?? error}` }
+    // A host with several addresses fails with an AggregateError whose own message is empty.
+    const cause = error?.cause
+    return { ok: false, retry: true, detail: `could not connect: ${cause?.code || cause?.message || cause?.errors?.[0]?.code || error?.message || error}` }
   }
 }
 
