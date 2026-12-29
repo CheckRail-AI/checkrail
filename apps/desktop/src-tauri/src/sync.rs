@@ -383,6 +383,7 @@ pub async fn teardown_logout(state: &AppState) -> crate::state::View {
         agent.org = None;
         agent.access = None;
         agent.device_id = None;
+        agent.server_version = None; // the next sign-in may be to another server
         agent.sync = crate::state::SyncStatus {
             poll_interval_minutes: 10,
             ..Default::default()
@@ -809,8 +810,10 @@ mod tests {
                 tokio::time::timeout(std::time::Duration::from_secs(5), in_flight.notified())
                     .await
                     .expect("sync should reach paused endpoint");
+                state.agent.lock().await.server_version = Some("999.0.0".into());
                 let view = teardown_logout(&state).await;
                 assert!(matches!(view, View::Login));
+                assert_eq!(state.agent.lock().await.server_version, None);
 
                 release.notify_one();
                 let sync_res = sync_task.await.unwrap();

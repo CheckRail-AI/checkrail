@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import type { AgentStatus } from '../types'
 
-/** A newer agent exists: install it (self-updating builds) or say who sends it out (all others). */
+/** A newer CheckRail Agent exists: install it (self-updating builds) or say who sends it out (all others). */
 export function UpdateBanner({
   update,
   onLater,
@@ -28,7 +28,7 @@ export function UpdateBanner({
   if (update.state === 'notice') {
     return (
       <section className="callout info" role="status">
-        <strong>Your agent is out of date</strong>
+        <strong>CheckRail Agent is out of date</strong>
         <p>Your IT team sends out version {update.version}. You can keep working until then.</p>
       </section>
     )
@@ -38,7 +38,7 @@ export function UpdateBanner({
       <strong>Version {update.version} is ready</strong>
       <p>
         {update.state === 'ready'
-          ? 'It installs the next time the agent starts. Restarting now stops your AI tools’ connections for a few seconds.'
+          ? 'It installs when CheckRail Agent quits. Restarting now stops your AI tools’ connections for a few seconds.'
           : 'Restarting installs it and stops your AI tools’ connections for a few seconds. Your laptop asks for an administrator’s approval.'}
       </p>
       {error && <p className="error">{error}</p>}

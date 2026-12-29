@@ -126,7 +126,7 @@ export default function DevicesPage() {
           <div className="text-[22px] font-semibold">{devices?.filter(stale).length ?? '—'}</div>
         </div>
         <div className="card px-4 py-3.5">
-          <div className="text-[13px] text-muted-foreground">Outdated agent</div>
+          <div className="text-[13px] text-muted-foreground">Outdated CheckRail Agent</div>
           <div className="text-[22px] font-semibold">{devices?.filter((d) => d.agentOutdated).length ?? '—'}</div>
         </div>
       </div>
@@ -144,7 +144,7 @@ export default function DevicesPage() {
                   <th>Laptop</th>
                   <th>Member</th>
                   <th>OS</th>
-                  <th>Agent</th>
+                  <th>CheckRail Agent</th>
                   <th>Status</th>
                   <th>Last seen</th>
                 </tr>

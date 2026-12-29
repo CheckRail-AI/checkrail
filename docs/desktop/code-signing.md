@@ -110,7 +110,7 @@ Keep the signing identity stable across releases so publisher reputation carries
 
 The agent shares the server's release number and learns the server's version from each heartbeat. When it is older:
 
-- **A build without an updater key** (the default, and every build from public CI) shows "Your agent is out of date" and does nothing else. Whoever built it sends out the new one, usually through MDM.
+- **A build without an updater key** (the default, and every build from public CI) shows "CheckRail Agent is out of date" and does nothing else. Whoever built it sends out the new one, usually through MDM.
 - **A build with an updater key** downloads the new agent and shows "Restart now". It tries at most once an hour, and only while it is older than its server, so publish the agent for a release soon after the server runs it.
 
 | | Installs when the agent stops | Installs on "Restart now" |
@@ -139,7 +139,7 @@ If your employees are not administrators, leave the updater off and distribute t
    }
    ```
 
-   `requireSignedVersion` stops a tampered `latest.json` from passing off an old release as a new one.
+   `requireSignedVersion` stops a tampered `latest.json` from passing off an old release as a new one. Without it the agent logs an error and leaves updates off.
 3. Build with `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` set: `npx tauri build --bundles app,dmg --config updater.json` on macOS, `--bundles msi` on Windows. The build adds `CheckRail Agent.app.tar.gz` and its `.sig` on macOS, and an `.msi.sig` on Windows. If you sign the `.msi` after the build, sign it again for the updater with `npx tauri signer sign --app-version <version>`, because the first `.sig` no longer matches.
 4. Upload the files, then `latest.json` last. `signature` is the content of the `.sig` file, not its address:
 

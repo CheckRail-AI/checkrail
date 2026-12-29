@@ -14,11 +14,15 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 use crate::state::{AgentUpdate, AppState, AGENT_VERSION};
 
 const RETRY_AFTER: Duration = Duration::from_secs(60 * 60);
-/// Shorter than `RETRY_AFTER`, so two downloads never overlap.
+/// Per request; `Updates::fetching` is what keeps two downloads from overlapping.
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 
 #[derive(Default)]
-pub struct Updates(Mutex<Inner>);
+pub struct Updates {
+    inner: Mutex<Inner>,
+    /// Held for a whole download.
+    fetching: tokio::sync::Mutex<()>,
+}
 
 #[derive(Default)]
 struct Inner {
@@ -37,11 +41,20 @@ struct Ready {
 
 /// Register the updater only when this build carries its key and address.
 pub fn setup(app: &AppHandle) -> tauri::Result<bool> {
-    let enabled = app.config().plugins.0.contains_key("updater");
-    if enabled {
-        app.plugin(tauri_plugin_updater::Builder::new().build())?;
+    let Some(config) = app.config().plugins.0.get("updater") else {
+        return Ok(false);
+    };
+    if !requires_signed_version(config) {
+        log::error!("agent updates are off: this build's plugins.updater lacks requireSignedVersion");
+        return Ok(false);
     }
-    Ok(enabled)
+    app.plugin(tauri_plugin_updater::Builder::new().build())?;
+    Ok(true)
+}
+
+/// Without it, a tampered latest.json could pass off an old signed build as a new one.
+fn requires_signed_version(config: &serde_json::Value) -> bool {
+    config["requireSignedVersion"] == true
 }
 
 /// False when either side is not a version we can read.
@@ -62,8 +75,11 @@ pub async fn fetch(app: &AppHandle) {
             _ => return,
         }
     };
+    let Ok(_fetching) = state.updates.fetching.try_lock() else {
+        return;
+    };
     let have = {
-        let mut inner = state.updates.0.lock().unwrap();
+        let mut inner = state.updates.inner.lock().unwrap();
         let have = inner
             .ready
             .as_ref()
@@ -82,7 +98,7 @@ pub async fn fetch(app: &AppHandle) {
                 version: ready.update.version.clone(),
                 asks_admin: ready.asks_admin,
             };
-            state.updates.0.lock().unwrap().ready = Some(ready);
+            state.updates.inner.lock().unwrap().ready = Some(ready);
             let view = {
                 let mut agent = state.agent.lock().await;
                 agent.update_ready = Some(update);
@@ -135,7 +151,7 @@ fn asks_admin() -> bool {
 pub fn restart(app: &AppHandle) -> Result<(), String> {
     {
         let state = app.state::<AppState>();
-        let mut inner = state.updates.0.lock().unwrap();
+        let mut inner = state.updates.inner.lock().unwrap();
         if inner.ready.is_none() {
             return Err("no update is ready to install".into());
         }
@@ -151,11 +167,14 @@ pub fn restart(app: &AppHandle) -> Result<(), String> {
 /// so quitting or shutting down never raises a password prompt.
 pub fn install_on_exit(app: &AppHandle) {
     let state = app.state::<AppState>();
-    let mut inner = state.updates.0.lock().unwrap();
-    let Some(ready) = inner.ready.take() else {
+    let (ready, restart_requested) = {
+        let mut inner = state.updates.inner.lock().unwrap();
+        (inner.ready.take(), inner.restart_requested)
+    };
+    let Some(ready) = ready else {
         return;
     };
-    if ready.asks_admin && !inner.restart_requested {
+    if ready.asks_admin && !restart_requested {
         return;
     }
     // On Windows this starts the installer, which reopens the agent, and exits here.
@@ -167,7 +186,15 @@ pub fn install_on_exit(app: &AppHandle) {
 
 #[cfg(test)]
 mod tests {
-    use super::is_newer;
+    use super::{is_newer, requires_signed_version};
+    use serde_json::json;
+
+    #[test]
+    fn updates_need_signed_versions() {
+        assert!(requires_signed_version(&json!({ "pubkey": "k", "requireSignedVersion": true })));
+        assert!(!requires_signed_version(&json!({ "pubkey": "k", "requireSignedVersion": false })));
+        assert!(!requires_signed_version(&json!({ "pubkey": "k" })));
+    }
 
     #[test]
     fn newer_compares_numbers_and_ignores_unreadable_versions() {
