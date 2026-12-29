@@ -258,12 +258,13 @@ pub async fn register_device(
     Ok(body.device_id)
 }
 
+/// Report in; answers with the server's release, when it sends one.
 pub async fn heartbeat(
     http: &reqwest::Client,
     api_url: &str,
     access: &str,
     agent_version: &str,
-) -> Result<(), ApiError> {
+) -> Result<Option<String>, ApiError> {
     let res = http
         .post(format!("{api_url}/v1/devices/me/heartbeat"))
         .bearer_auth(access)
@@ -274,7 +275,14 @@ pub async fn heartbeat(
     if !res.status().is_success() {
         return Err(parse_error(res).await);
     }
-    Ok(())
+    #[derive(Default, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct HeartbeatResponse {
+        server_version: Option<String>,
+    }
+    // An older server sends no version; that never fails the heartbeat.
+    let body: HeartbeatResponse = res.json().await.unwrap_or_default();
+    Ok(body.server_version)
 }
 
 pub async fn fetch_sync(

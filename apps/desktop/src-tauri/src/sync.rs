@@ -35,7 +35,12 @@ async fn generation_unchanged(state: &AppState, expected: u64) -> bool {
 /// One sync pass: heartbeat, fetch assignments, apply, persist state, inventory scan.
 pub async fn do_sync(app: &AppHandle) -> Result<(), ApiError> {
     let state = app.state::<AppState>();
-    do_sync_state(&state).await
+    let result = do_sync_state(&state).await;
+    // Also after a failed sync: the update may be what fixes it. Not awaited, so
+    // a slow download never holds up a sync.
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move { crate::update::fetch(&app).await });
+    result
 }
 
 pub async fn do_sync_state(state: &AppState) -> Result<(), ApiError> {
@@ -65,16 +70,14 @@ async fn do_sync_state_with_dev_mode(state: &AppState, dev_mode: bool) -> Result
         )
     };
 
-    if let Err(e) = api_client::heartbeat(&state.http, &api_url, &access, AGENT_VERSION).await {
-        if !generation_unchanged(state, start_generation).await {
+    let heartbeat = api_client::heartbeat(&state.http, &api_url, &access, AGENT_VERSION).await;
+    {
+        let mut agent = state.agent.lock().await;
+        if agent.generation != start_generation {
             log::info!("sync aborted: session generation changed during heartbeat");
             return Ok(());
         }
-        return Err(e);
-    }
-    if !generation_unchanged(state, start_generation).await {
-        log::info!("sync aborted: session generation changed after heartbeat");
-        return Ok(());
+        agent.server_version = heartbeat?;
     }
 
     let sync = match api_client::fetch_sync(&state.http, &api_url, &access).await {

@@ -827,5 +827,8 @@ describe('control-plane security hardening (HTTP + Postgres)', () => {
       body: JSON.stringify({ agentVersion: '1.2.3' }),
     })
     assert.equal(okHb.status, 200)
+    // The desktop agent reads this field to learn that it is outdated.
+    const { serverVersion } = (await okHb.json()) as { serverVersion: string }
+    assert.match(serverVersion, /^\d+\.\d+\.\d+$/)
   })
 })

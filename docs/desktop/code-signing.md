@@ -106,11 +106,51 @@ Keep the signing identity stable across releases so publisher reputation carries
 
 ---
 
-## Auto-update (optional)
+## Agent updates
 
-Auto-update is not enabled by default; the agent reports `agentVersion` on every heartbeat so outdated clients are visible in inventory. Self-hosters distributing outside MDM can enable `tauri-plugin-updater` with a static update manifest:
+The agent shares the server's release number and learns the server's version from each heartbeat. When it is older:
 
-1. Generate a signing keypair with `npx tauri signer generate`.
-2. Configure `plugins.updater.pubkey` and `endpoints` in `apps/desktop/src-tauri/tauri.conf.json`.
-3. Add `tauri-plugin-updater` to `apps/desktop/src-tauri/Cargo.toml` and register it in `lib.rs`, with `"createUpdaterArtifacts": true` under `bundle`.
-4. Supply `TAURI_SIGNING_PRIVATE_KEY` as a CI secret during release builds.
+- **A build without an updater key** (the default, and every build from public CI) shows "Your agent is out of date" and does nothing else. Whoever built it sends out the new one, usually through MDM.
+- **A build with an updater key** downloads the new agent and shows "Restart now". It tries at most once an hour, and only while it is older than its server, so publish the agent for a release soon after the server runs it.
+
+| | Installs when the agent stops | Installs on "Restart now" |
+|---|---|---|
+| macOS, the user can replace the app | Yes | Yes |
+| macOS, installed by MDM or another user | No | Yes, macOS asks for an administrator |
+| Windows (the `.msi` installs for all users) | No | Yes, Windows asks for an administrator |
+
+If your employees are not administrators, leave the updater off and distribute through MDM.
+
+### Turn it on
+
+1. Generate a key pair once: `npx tauri signer generate -w checkrail-updater.key`. Keep the private key and its password in your secret store. **Agents only accept updates signed with this key: if you lose it, every laptop needs a manual reinstall; if it leaks, someone else can sign updates.** It is separate from the Apple and Windows certificates, which you still need.
+2. Put the public half in a config file for release builds, for example `updater.json`. Don't add it to `tauri.conf.json`: a build without the key would then offer updates it should not.
+
+   ```json
+   {
+     "bundle": { "createUpdaterArtifacts": true },
+     "plugins": {
+       "updater": {
+         "pubkey": "<content of checkrail-updater.key.pub>",
+         "endpoints": ["https://<your-download-host>/agent/latest.json"],
+         "requireSignedVersion": true
+       }
+     }
+   }
+   ```
+
+   `requireSignedVersion` stops a tampered `latest.json` from passing off an old release as a new one.
+3. Build with `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` set: `npx tauri build --bundles app,dmg --config updater.json` on macOS, `--bundles msi` on Windows. The build adds `CheckRail Agent.app.tar.gz` and its `.sig` on macOS, and an `.msi.sig` on Windows. If you sign the `.msi` after the build, sign it again for the updater with `npx tauri signer sign --app-version <version>`, because the first `.sig` no longer matches.
+4. Upload the files, then `latest.json` last. `signature` is the content of the `.sig` file, not its address:
+
+   ```json
+   {
+     "version": "0.3.0",
+     "platforms": {
+       "darwin-aarch64": { "url": "https://<your-download-host>/agent/0.3.0/CheckRail-Agent.app.tar.gz", "signature": "<.sig content>" },
+       "windows-x86_64": { "url": "https://<your-download-host>/agent/0.3.0/CheckRail-Agent.msi", "signature": "<.sig content>" }
+     }
+   }
+   ```
+
+An agent built before you turned this on has no updater: install the first build that has it by hand or through MDM.

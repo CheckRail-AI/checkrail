@@ -211,6 +211,15 @@ Needs `DEPLOYMENT_MODE=self_hosted` and an admin. The notice only shows when Git
 Make that file read-only and reload: the switch is locked. `apps/api/test/updates.test.ts` covers the daily limit, what is sent, the
 security and breaking flags, and the file.
 
+### Outdated agents, by hand
+
+Run the API with a root `version.txt` newer than the agent's `apps/desktop/src-tauri/Cargo.toml` (don't commit it), with one enrolled
+laptop. After the next sync the agent says **Your agent is out of date**, and **Devices** shows **Outdated** next to its version.
+To try the agent's own updater, build two versions with a throwaway key ([agent updates](./docs/desktop/code-signing.md#agent-updates)), give
+them their own `identifier` and `CHECKRAIL_ROOT` so your installed agent is not touched, and serve `latest.json` locally. A `--debug` build
+accepts `http://` addresses. Check that quitting installs the update, that **Restart now** comes back on the new version, and that a changed
+file is refused. `cargo test` covers which notice shows; the download and install have no automated test.
+
 ### Bundles, by hand
 
 The whole flow, with the seed users ([ADR-0033](./docs/adr/0033-one-flow-for-bundles.md)). `apps/admin/e2e/bundle-lifecycle.spec.ts` covers steps 1–3 and 6.

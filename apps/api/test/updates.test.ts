@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, it, mock } from 'node:test'
 import { readInstallConfig, saveUpdateCheck } from '../src/lib/install-config.js'
-import { knownReleases, newerReleases, parseReleases, resetUpdatesForTests } from '../src/lib/updates.js'
+import { isOlder, knownReleases, newerReleases, parseReleases, resetUpdatesForTests } from '../src/lib/updates.js'
 
 const release = (tag_name: string, body = '', extra = {}) => ({
   tag_name,
@@ -34,6 +34,14 @@ describe('releases', () => {
         ['0.8.0', false, false],
       ],
     )
+  })
+
+  it('calls a version older only when both sides are plain releases', () => {
+    assert.equal(isOlder('0.9.0', '0.10.0'), true)
+    assert.equal(isOlder('0.10.0', '0.10.0'), false)
+    assert.equal(isOlder('0.11.0', '0.10.0'), false)
+    assert.equal(isOlder('dev', '0.10.0'), false)
+    assert.equal(isOlder('0.9.0', null), false)
   })
 
   it('names only newer releases whose images have had time to be pushed', () => {

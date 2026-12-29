@@ -320,7 +320,7 @@ SkillPack download URLs are signed by the API; blobs never need public ACLs.
 
 ## Update check
 
-When an admin opens the console, the API asks GitHub for the list of CheckRail releases, at most once a day, and shows a newer one in the sidebar. A release with a security fix also shows under **Needs you** on Home. Nothing updates itself.
+When an admin opens the console, the API asks GitHub for the list of CheckRail releases, at most once a day, and shows a newer one in the sidebar. A release with a security fix also shows under **Needs you** on Home. The server never updates itself.
 
 - **What is sent:** a plain request to `https://api.github.com/repos/CheckRail-AI/checkrail/releases` with the user agent `CheckRail`. No version, organization or install ID. GitHub sees your server's IP address; CheckRail sees nothing.
 - **Turn it off** under **Settings → General → Check for new versions**. You then won't hear about security fixes in the console; watch the releases on GitHub instead.
@@ -353,7 +353,7 @@ docker compose exec api node node_modules/prisma/build/index.js migrate deploy -
 4. Restart services.
 5. Confirm `/health` and Admin login. In the console, open the account menu, then **About CheckRail**: the console, API and gateway should all show the new version.
 6. Spot-check desktop sync on one device.
-7. Rebuild and redistribute the desktop agent for the new release ([build it](#build-your-own-desktop-agent)).
+7. Rebuild and redistribute the desktop agent for the new release ([build it](#build-your-own-desktop-agent)). **Devices** marks every laptop whose agent is older than the server, and the agent tells its user. A build can also [update itself](./desktop/code-signing.md#agent-updates).
 
 **Better Auth `/api/auth/organization/create`:** answers 404 over HTTP in every environment, including dev with `CHECKRAIL_OPEN_SIGNUP=1`. Create orgs from the console sign-up (`POST /v1/signup/organization`) or the operator API (`POST /v1/operator/organizations`); the repo's seed and smoke scripts already do.
 

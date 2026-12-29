@@ -47,6 +47,7 @@ interface DeviceDetail {
   hostname: string
   os: string
   agentVersion: string
+  agentOutdated: boolean
   lastSeenAt: string | null
   member: { email: string | null; name: string | null } | null
   latestInventory: { capturedAt: string; payload: InventoryPayload } | null
@@ -211,7 +212,10 @@ export default function DeviceDetailPage() {
               </div>
               <div>
                 <dt className="text-zinc-500">Agent version</dt>
-                <dd>{device.agentVersion}</dd>
+                <dd>
+                  {device.agentVersion}
+                  {device.agentOutdated ? ' (outdated)' : ''}
+                </dd>
               </div>
               <div>
                 <dt className="text-zinc-500">Last inventory</dt>

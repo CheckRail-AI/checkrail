@@ -10,6 +10,7 @@ interface DeviceRow {
   hostname: string
   os: string
   agentVersion: string
+  agentOutdated: boolean
   lastSeenAt: string | null
   driftCount: number
   inventoryCapturedAt: string | null
@@ -59,14 +60,18 @@ function seen(iso: string | null) {
 export default function DevicesPage() {
   const { allowed, loading } = useRbacGuard('admin')
   const [devices, setDevices] = useState<DeviceRow[] | null>(null)
+  const [serverVersion, setServerVersion] = useState<string | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
   const [detail, setDetail] = useState<Detail | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     if (!allowed) return
-    apiFetch<{ devices: DeviceRow[] }>('/v1/devices')
-      .then((d) => setDevices(d.devices))
+    apiFetch<{ devices: DeviceRow[]; serverVersion: string | null }>('/v1/devices')
+      .then((d) => {
+        setDevices(d.devices)
+        setServerVersion(d.serverVersion)
+      })
       .catch((e) => setError(e instanceof Error ? e.message : 'Failed to load'))
   }, [allowed])
 
@@ -120,6 +125,10 @@ export default function DevicesPage() {
           <div className="text-[13px] text-muted-foreground">Not seen in 7 days</div>
           <div className="text-[22px] font-semibold">{devices?.filter(stale).length ?? '—'}</div>
         </div>
+        <div className="card px-4 py-3.5">
+          <div className="text-[13px] text-muted-foreground">Outdated agent</div>
+          <div className="text-[22px] font-semibold">{devices?.filter((d) => d.agentOutdated).length ?? '—'}</div>
+        </div>
       </div>
 
       {devices && devices.length === 0 ? (
@@ -129,12 +138,13 @@ export default function DevicesPage() {
       {devices && sel ? (
         <div className="flex flex-wrap items-start gap-5">
           <div className="card min-w-0 flex-[999_1_560px] overflow-x-auto">
-            <table className="tbl min-w-[680px]">
+            <table className="tbl min-w-[780px]">
               <thead>
                 <tr>
                   <th>Laptop</th>
                   <th>Member</th>
                   <th>OS</th>
+                  <th>Agent</th>
                   <th>Status</th>
                   <th>Last seen</th>
                 </tr>
@@ -152,6 +162,12 @@ export default function DevicesPage() {
                       <td>{d.member.name ?? d.member.email ?? '—'}</td>
                       <td className="text-muted-foreground">{d.os}</td>
                       <td>
+                        <span className="flex items-center gap-2">
+                          <span className="mono text-[13px]">{d.agentVersion}</span>
+                          {d.agentOutdated ? <span className="badge b-pend">Outdated</span> : null}
+                        </span>
+                      </td>
+                      <td>
                         <span className={st.cls}>
                           {st.text}
                           {d.driftCount ? ` · ${d.driftCount}` : ''}
@@ -163,6 +179,9 @@ export default function DevicesPage() {
                 })}
               </tbody>
             </table>
+            {serverVersion && devices.some((d) => d.agentOutdated) ? (
+              <p className="m-0 px-4 py-3 text-[13px] text-muted-foreground">Outdated means older than this server, v{serverVersion}.</p>
+            ) : null}
           </div>
           <aside className="card flex flex-[1_1_300px] flex-col gap-3 p-5" aria-label={`${sel.hostname} details`}>
             <div className="flex items-center justify-between">
