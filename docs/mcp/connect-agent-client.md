@@ -31,6 +31,14 @@ Servers that act as each person in another service (GitHub, Atlassian, Slack) ne
 
 Owners, admins, editors and security reviewers also get **CheckRail's own tools** in the same connector, named `checkrail__…` and limited by role as described below ([ADR-0023](../adr/0023-semantik-admin-tools-on-the-org-endpoint.md)). The Member does not need to accept anything extra, and a role change applies on the next call. They share the chat with your other connectors, so a GitHub issue or Slack message could try to steer them: writes are still drafts that ask you first, and to keep them out of one AI tool, deny **CheckRail (admin tools)** for it under Policies. Prompts (`import-my-setup`, …) are served only by the direct URL below.
 
+### Approving sensitive Google actions
+
+Google asks the person to approve actions such as sending email, sharing a file, moving something to the trash or posting in Chat. CheckRail passes Google's own prompt to the AI tool and the person's answer back to Google. It never answers for them, and tool rules under **Policies** are checked first.
+
+This needs an AI tool that shows MCP forms on protocol version 2026-07-28, such as Claude chat and interactive Claude Code sessions. In other tools, and in unattended runs, most of these actions are not listed, and the rest are refused with an explanation. **Test connection** lists every tool, so an admin can write rules for all of them.
+
+Sending from Gmail (`send_message`, `reply`, `forward`) is off until an admin allows each tool on the connector's Policy tab. "Always allow" is left out of Google's prompts, because Google may count it for every AI tool a person uses through CheckRail.
+
 ### SkillPacks in your AI tool
 
 When an admin turns on **Serve SkillPacks to connected AI tools** (Settings → General), the same connector also gives you the SkillPacks assigned to you ([ADR-0032](../adr/0032-skills-over-mcp-on-the-org-endpoint.md)). AI tools get them in one of two ways:

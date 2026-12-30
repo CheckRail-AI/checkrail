@@ -2,6 +2,7 @@ import {
   isLegacyRequest,
   type ProtocolEra,
 } from '@modelcontextprotocol/server'
+import { declaresFormElicitation } from '../upstream/approvals.js'
 
 export interface McpIngressMetadata {
   clientTarget?: string
@@ -10,6 +11,8 @@ export interface McpIngressMetadata {
   /** `hosted`: an Agent Client on the Org endpoint, with no Device (ADR-0019). */
   route: 'cloud' | 'device' | 'hosted'
   fallbackReason?: string
+  /** The app can show its user an approval prompt for this request. */
+  canApprove?: boolean
 }
 
 const CLIENT_TARGET_HEADER = 'x-checkrail-client-target'
@@ -58,6 +61,7 @@ export async function ingressMetadataFromRequest(
     protocolVersion,
     route,
     fallbackReason,
+    canApprove: !legacy && declaresFormElicitation(parsedBody),
   }
 }
 

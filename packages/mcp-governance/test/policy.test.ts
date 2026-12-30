@@ -8,6 +8,7 @@ import {
   matchingAgentClientIds,
   matchingRules,
   mergeEffectiveAnnotations,
+  offByDefault,
   policyLabel,
   policySummary,
   presetOf,
@@ -318,4 +319,22 @@ test('loadPinnedToolAnnotations handles prototype-colliding server/tool names wi
   assert.deepEqual(pinned['constructor']!['valueOf'], { readOnlyHint: false, destructiveHint: true })
   // Empty input also returns a null-prototype map.
   assert.equal(Object.getPrototypeOf(await loadPinnedToolAnnotations(fakeDb, 'org-1', [])), null)
+})
+
+test('Gmail sending is off until a rule allows it by name, on any Gmail connector', () => {
+  for (const url of ['https://gmailmcp.googleapis.com/mcp/v1', 'https://gmailmcp.googleapis.com/mcp/v1self']) {
+    assert.deepEqual(['send_message', 'reply', 'forward', 'create_draft'].map((t) => offByDefault(url, t)), [true, true, true, false])
+  }
+  assert.equal(offByDefault('https://gmailmcp.googleapis.com.evil.example/mcp', 'send_message'), false)
+  assert.equal(offByDefault('https://mcp.slack.com/mcp', 'send_message'), false)
+
+  const send: PolicyTool = { name: 'send_message', annotations: { destructiveHint: false }, offByDefault: true }
+  const effect = (rules: PolicyRule[], subject = nobody) => evaluateToolPolicy(rules, 'jira', send, subject).effect
+  assert.equal(effect([]), 'deny')
+  assert.equal(effect(presetRules('block_destructive', 'jira')), 'deny')
+  assert.equal(effect([rule({ effect: 'allow' })]), 'deny', 'an allow for every tool does not turn it on')
+  assert.equal(effect([rule({ selectorKind: 'name', toolName: 'send_message', effect: 'allow' })]), 'allow')
+  const team = [rule({ selectorKind: 'name', toolName: 'send_message', effect: 'allow', subjectKind: 'team', subjectId: 't-support' })]
+  assert.deepEqual([effect(team), effect(team, support)], ['deny', 'allow'])
+  assert.equal(policySummary([], 'jira', nobody, [writeTool, send]), 'Everything except send_message')
 })
