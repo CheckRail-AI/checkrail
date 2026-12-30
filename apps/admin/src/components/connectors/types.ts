@@ -144,10 +144,15 @@ export function hostOf(url: string) {
 
 /**
  * The Marketplace entry a connector was added from. By URL first, so a second copy keeps its entry
- * whatever its id; else by id, for one whose URL has changed since.
+ * whatever its id; else by id, for one whose URL has changed since; else by host, for a copy whose
+ * entry has moved to a new URL there (mcp.vendor.com/v1 → /v2), when only one entry is on that host.
  */
 export function entryOf<E extends Pick<CatalogConnector, 'slug' | 'url'>>(c: Pick<Connector, 'slug' | 'url'>, catalog: E[]): E | undefined {
-  return catalog.find((e) => e.url === c.url) ?? catalog.find((e) => e.slug === c.slug)
+  const exact = catalog.find((e) => e.url === c.url) ?? catalog.find((e) => e.slug === c.slug)
+  if (exact) return exact
+  const host = (url: string) => URL.parse(url)?.host
+  const sameHost = catalog.filter((e) => host(e.url) !== undefined && host(e.url) === host(c.url))
+  return sameHost.length === 1 ? sameHost[0] : undefined
 }
 
 /** `base` as a connector id nobody has yet: itself, else -2, -3… Ids are at most 63 characters. */

@@ -14,6 +14,13 @@ it('a copy keeps its Marketplace entry whatever its id, even another entry’s i
   assert.equal(entryOf({ slug: 'internal', url: 'https://mcp.internal.example' }, catalog), undefined)
 })
 
+it('a copy keeps its entry when the entry moves to a new URL on the same host', () => {
+  const gmail = { slug: 'gmail', name: 'Gmail', url: 'https://gmailmcp.googleapis.com/mcp/v1self' }
+  assert.equal(entryOf({ slug: 'gmail-brand-b', url: 'https://gmailmcp.googleapis.com/mcp/v1' }, [...catalog, gmail]), gmail)
+  // Two entries on the host: a guess could show the wrong key labels.
+  assert.equal(entryOf({ slug: 'brand-b', url: 'https://host.example/mailjet-v2/mcp' }, catalog), undefined)
+})
+
 it('names and ids for a copy step over the ones in use', () => {
   assert.deepEqual(entryDefaults(mailjet, new Set()), { slug: 'mailjet', name: 'Mailjet' })
   assert.deepEqual(entryDefaults(mailjet, new Set(['mailjet', 'mailjet-2'])), { slug: 'mailjet-3', name: 'Mailjet 3' })
