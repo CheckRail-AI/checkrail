@@ -12,6 +12,7 @@ import {
   exchangeCode,
   refreshTokens,
   registerClient,
+  resourceFor,
   revokeToken,
   UpstreamOAuthError,
 } from '../src/upstream-oauth.js'
@@ -526,4 +527,14 @@ test('tokenRequest and revokeToken enforce assertOAuthEndpointUrl and revokeToke
     assert.equal(ok, true)
     assert.equal(cancelled, true, 'revokeToken cancels response body stream')
   })
+})
+
+test('resourceFor sends the resource a server with a query advertises, and never another server', async () => {
+  const advertises = (resource?: string) => async () => (resource ? Response.json({ resource }) : new Response(null, { status: 404 }))
+  const atlassian = 'https://mcp.atlassian.com/v2/mcp?tools=all'
+  const huggingFace = 'https://huggingface.co/mcp?login'
+  assert.equal(await resourceFor(atlassian, advertises('https://mcp.atlassian.com/v2/mcp')), 'https://mcp.atlassian.com/v2/mcp')
+  assert.equal(await resourceFor(huggingFace, advertises(huggingFace)), huggingFace)
+  assert.equal(await resourceFor(atlassian, advertises('https://other.example/mcp')), atlassian)
+  assert.equal(await resourceFor(atlassian, advertises()), atlassian)
 })
