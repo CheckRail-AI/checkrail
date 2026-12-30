@@ -150,7 +150,8 @@ export function hostOf(url: string) {
 export function entryOf<E extends Pick<CatalogConnector, 'slug' | 'url'>>(c: Pick<Connector, 'slug' | 'url'>, catalog: E[]): E | undefined {
   const exact = catalog.find((e) => e.url === c.url) ?? catalog.find((e) => e.slug === c.slug)
   if (exact) return exact
-  const host = (url: string) => URL.parse(url)?.host
+  // Not URL.parse: Safari 17 and older lack it.
+  const host = (url: string) => (URL.canParse(url) ? new URL(url).host : undefined)
   const sameHost = catalog.filter((e) => host(e.url) !== undefined && host(e.url) === host(c.url))
   return sameHost.length === 1 ? sameHost[0] : undefined
 }

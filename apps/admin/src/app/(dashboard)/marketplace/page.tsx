@@ -153,7 +153,7 @@ export default function MarketplacePage() {
                   return (
                     <div key={c.slug} className="tile relative items-start">
                       <VendorLogo name={c.name} icon={c.icon} />
-                      <span className={`flex min-w-0 flex-1 flex-col gap-1 ${mine.length ? '' : 'pr-10'}`}>
+                      <div className={`flex min-w-0 flex-1 flex-col gap-1 ${mine.length ? '' : 'pr-10'}`}>
                         <span className="flex flex-wrap items-center gap-1.5">
                           {mine.length > 1 ? (
                             <b className="font-semibold">{c.name}</b>
@@ -193,12 +193,12 @@ export default function MarketplacePage() {
                         ) : null}
                         {/* Without a sign-in there are no keys to tell copies apart. */}
                         {mine.length && c.signIn !== 'none' ? (
-                          <Link className="btn btn-sm relative mt-1.5 self-start" href={`${addHref}&another=1`} aria-label={`Add another ${c.name}`}>
+                          <Link className="btn btn-sm relative z-10 mt-1.5 self-start" href={`${addHref}&another=1`} aria-label={`Add another ${c.name}`}>
                             <Plus className="size-3.5" aria-hidden />
                             Add another
                           </Link>
                         ) : null}
-                      </span>
+                      </div>
                       {mine.length ? null : (
                         <span className="logo logo-sm absolute top-3.5 right-3.5 bg-card" aria-hidden>
                           <Plus className="size-4" />
