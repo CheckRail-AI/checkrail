@@ -11,6 +11,7 @@ import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { CheckRailLogo } from '@/components/CheckRailLogo'
+import { PrivacyNote } from '@/components/consent'
 import { CheckEmail } from '@/components/check-email'
 
 /** Where the email form is: asking, link sent, or no email on this install (ask an admin). */
@@ -48,14 +49,16 @@ export default function LoginPage() {
   const [emailEnabled, setEmailEnabled] = useState(true)
   const [selfServeSignup, setSelfServeSignup] = useState(false)
   const [google, setGoogle] = useState(false)
+  const [legal, setLegal] = useState(false)
 
   useEffect(() => {
     fetch(`${getApiUrl()}/v1/public/auth-config`)
       .then((res) => res.json())
-      .then((body: { emailEnabled?: boolean; selfServeSignup?: boolean; google?: boolean }) => {
+      .then((body: { emailEnabled?: boolean; selfServeSignup?: boolean; google?: boolean; legal?: boolean }) => {
         setEmailEnabled(body.emailEnabled !== false)
         setSelfServeSignup(body.selfServeSignup === true)
         setGoogle(body.google === true)
+        setLegal(body.legal === true)
       })
       .catch(() => {})
   }, [])
@@ -226,6 +229,7 @@ export default function LoginPage() {
               </Link>
             </p>
           ) : null}
+          {legal ? <PrivacyNote /> : null}
         </CardContent>
       </Card>
     </div>

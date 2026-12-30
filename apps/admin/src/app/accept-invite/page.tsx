@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { CheckRailLogo } from '@/components/CheckRailLogo'
+import { PrivacyNote } from '@/components/consent'
 import { CheckEmail } from '@/components/check-email'
 
 interface InvitationPreview {
@@ -38,6 +39,7 @@ function AcceptInviteForm() {
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [google, setGoogle] = useState(false)
+  const [legal, setLegal] = useState(false)
   // Back from Google or the IdP with ?error=: a fixed message, never the query's text.
   useEffect(() => {
     if (searchParams.get('error')) setError('Sign-in did not go through. Use the account this invitation was sent to.')
@@ -46,8 +48,9 @@ function AcceptInviteForm() {
   useEffect(() => {
     fetch(`${getApiUrl()}/v1/public/auth-config`)
       .then((res) => res.json())
-      .then((body: { google?: boolean; emailEnabled?: boolean }) => {
+      .then((body: { google?: boolean; emailEnabled?: boolean; legal?: boolean }) => {
         setGoogle(body.google === true)
+        setLegal(body.legal === true)
         setEmailEnabled(body.emailEnabled !== false)
       })
       .catch(() => {})
@@ -304,6 +307,7 @@ function AcceptInviteForm() {
               )}
             </div>
           )}
+          {legal ? <PrivacyNote /> : null}
         </CardContent>
       </Card>
     </div>

@@ -11,11 +11,13 @@ import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { CheckRailLogo } from '@/components/CheckRailLogo'
+import { PrivacyNote } from '@/components/consent'
 import { CheckEmail } from '@/components/check-email'
 
 /** Self-serve sign-up: an emailed sign-in link confirms the address, then you name your organization. No password. */
 export default function SignupPage() {
   const [enabled, setEnabled] = useState<boolean | null>(null)
+  const [legal, setLegal] = useState(false)
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [sent, setSent] = useState(false)
@@ -25,7 +27,10 @@ export default function SignupPage() {
   useEffect(() => {
     fetch(`${getApiUrl()}/v1/public/auth-config`)
       .then((res) => res.json())
-      .then((body: { selfServeSignup?: boolean }) => setEnabled(body.selfServeSignup === true))
+      .then((body: { selfServeSignup?: boolean; legal?: boolean }) => {
+        setEnabled(body.selfServeSignup === true)
+        setLegal(body.legal === true)
+      })
       .catch(() => setEnabled(false))
   }, [])
 
@@ -116,6 +121,7 @@ export default function SignupPage() {
               </Button>
             </form>
           )}
+          {legal ? <PrivacyNote /> : null}
           <p className="text-center text-xs">
             <Link href="/login" className="text-muted-foreground underline underline-offset-4">
               Already have an account? Sign in

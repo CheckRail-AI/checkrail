@@ -12,6 +12,7 @@ import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { DnsTxtRecord, DOMAIN_VERIFY_ERRORS, formatDomainError } from '@/components/domain-record'
+import { ConsentFields } from '@/components/consent'
 import { CheckRailLogo } from '@/components/CheckRailLogo'
 
 // ponytail: mirrors the start of FREE_MAIL in apps/api/src/lib/org-domain.ts, only to decide
@@ -27,6 +28,7 @@ const MESSAGES: Record<string, string> = {
   free_mail_domain: 'Use your company’s domain, not a personal email provider.',
   slug_taken: 'That organization ID is taken. Pick another.',
   slug_reserved: 'That organization ID is reserved. Pick another.',
+  terms_required: 'Accept the Terms of Service first. If you see no box for it, reload this page.',
   email_not_verified: 'Confirm your email first: check your inbox for the link.',
 }
 
@@ -41,6 +43,7 @@ export default function CreateOrganizationPage() {
   const [owned, setOwned] = useState<string | null>(null)
   const [requested, setRequested] = useState(false)
   const [resent, setResent] = useState(false)
+  const [marketing, setMarketing] = useState(false)
   const [loading, setLoading] = useState(false)
   const [created, setCreated] = useState<{
     domains: { id: string; domain: string; record: { host: string; value: string }; verified: boolean }[]
@@ -73,7 +76,13 @@ export default function CreateOrganizationPage() {
         trial?: boolean
       }>('/v1/signup/organization', {
         method: 'POST',
-        body: JSON.stringify({ name, slug, domain }),
+        body: JSON.stringify({
+          name,
+          slug,
+          domain,
+          // The form cannot be sent without the box ticked.
+          ...(me?.consent ? { acceptTerms: true, ...(marketing ? { marketing } : {}) } : {}),
+        }),
       })
       await authClient.organization.setActive({ organizationId: res.organizationId })
       if (me) identifyUser(me.user.id, res.organizationId, res.trial !== false ? 'trial' : 'free')
@@ -294,6 +303,9 @@ export default function CreateOrganizationPage() {
                   Enter one domain or separate multiple with commas. Next, you’ll get DNS TXT records to verify ownership (you can skip and finish or add more in Settings).
                 </p>
               </div>
+              {me.consent ? (
+                <ConsentFields forOrganization askMarketing={!me.consent.marketing} marketing={marketing} onMarketing={setMarketing} />
+              ) : null}
               <Button type="submit" className="w-full font-semibold" disabled={loading}>
                 {loading ? 'Creating…' : 'Create organization'}
               </Button>

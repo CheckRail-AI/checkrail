@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { Cookie, Laptop, LogOut, Moon, Sun, User } from 'lucide-react'
+import { TermsGate } from '@/components/consent'
 import { NoOrganization, OrgPicker, OrgSwitcher } from '@/components/org-switcher'
 import { CheckRailLogo } from '@/components/CheckRailLogo'
 import { SocialMenuItems } from '@/components/social-links'
@@ -35,7 +36,7 @@ const MEMBER_NAV = [
 export function MemberShell({ children }: { children: React.ReactNode }) {
   const router = useRouter()
   const pathname = usePathname()
-  const { me, loading } = useSession()
+  const { me, loading, refresh } = useSession()
   const { theme, setTheme } = useTheme()
   const analyticsEnabled = useAnalyticsEnabled()
   const [about, setAbout] = useState(false)
@@ -52,6 +53,7 @@ export function MemberShell({ children }: { children: React.ReactNode }) {
     if ((me.organizations?.length ?? 0) > 1) return <OrgPicker orgs={me.organizations!} />
     return <NoOrganization canCreate={me.canCreateOrganization === true} onSignOut={() => void authClient.signOut().then(() => router.replace('/login'))} />
   }
+  if (me.consent?.termsRequired) return <TermsGate me={me} onDone={refresh} />
   const name = me.user.name || me.user.email
   const initials = name
     .split(/[\s@.]+/)

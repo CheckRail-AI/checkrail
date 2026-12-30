@@ -64,8 +64,8 @@ describe('self-serve sign-up (HTTP + Postgres)', () => {
       headers: { cookie, origin: env.adminOrigin, 'content-type': 'application/json', 'x-forwarded-for': `198.51.100.${++reqSeq}` },
       body: body === undefined ? undefined : JSON.stringify(body),
     })
-  const create = async (cookie: string, body: Record<string, string>) => {
-    const res = await call(cookie, 'POST', '/v1/signup/organization', body)
+  const create = async (cookie: string, body: Record<string, unknown>) => {
+    const res = await call(cookie, 'POST', '/v1/signup/organization', { acceptTerms: true, ...body })
     const json = (await res.json()) as { organizationId?: string; record?: { host: string; value: string }; error?: string }
     if (json.organizationId) orgIds.push(json.organizationId)
     return { status: res.status, ...json }

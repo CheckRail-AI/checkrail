@@ -1,4 +1,5 @@
 import { env } from '../env.js'
+import { consentRequired } from './consent.js'
 import { emailEnabled } from './mailer.js'
 import { encode } from './page-shell.js'
 
@@ -45,7 +46,7 @@ ${env.google ? '<button id="google" class="btn" type="button">Continue with Goog
 <form id="f" class="stack">
 <label for="email">Email</label><input id="email" name="email" type="email" autocomplete="username" placeholder="you@company.com" required autofocus>
 <button id="go" class="btn btn-primary" type="submit">Continue with email</button>
-<div id="err" class="err" role="alert">${encode(error)}</div></form></main>
+<div id="err" class="err" role="alert">${encode(error)}</div></form>${consentRequired() ? '<p class="small muted">Our <a href="https://checkrail.ai/privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</a> explains how we use your data.</p>' : ''}</main>
 <main class="narrow" id="sent" hidden><div class="stack center"><span class="icon">${MAIL_ICON}</span><h1 id="sent-h" tabindex="-1">Check your email</h1>
 <p class="muted">We sent a sign-in link to<br><b id="to" class="to"></b></p></div>
 <p class="center">Open the link in this browser, on this computer, to finish signing in. It works once, for 15 minutes.</p>
