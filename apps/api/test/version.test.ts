@@ -64,3 +64,19 @@ describe('GET /v1/version', () => {
     assert.deepEqual((await read()).gateway, { status: 'unreachable' })
   })
 })
+
+describe('/v1/updates', () => {
+  const app = buildApp()
+  const mode = env.deploymentMode
+  after(() => void Object.assign(env, { deploymentMode: mode }))
+
+  it('does not exist on cloud, and needs a signed-in admin on self-hosted', async () => {
+    Object.assign(env, { deploymentMode: 'cloud' })
+    assert.equal((await app.request('/v1/updates')).status, 404)
+    Object.assign(env, { deploymentMode: 'self_hosted' })
+    assert.equal((await app.request('/v1/updates')).status, 401)
+    const patch = { method: 'PATCH', body: '{"enabled":true}', headers: { 'content-type': 'application/json' } }
+    assert.equal((await app.request('/v1/updates', patch)).status, 403) // no trusted Origin
+    assert.equal((await app.request('/v1/updates', { ...patch, headers: { ...patch.headers, origin: env.adminOrigin } })).status, 401)
+  })
+})

@@ -47,7 +47,7 @@ export function deriveBlobSigningKey(
   throw new Error('BLOB_SIGNING_SECRET or BETTER_AUTH_SECRET is required outside development/test')
 }
 
-function blobRoot(): string {
+export function blobRoot(): string {
   const root = process.env.BLOB_LOCAL_ROOT
   if (root) return path.resolve(root)
   return path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.blobs')

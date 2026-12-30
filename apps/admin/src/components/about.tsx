@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { apiFetch } from '@/lib/api'
 import { useSession } from '@/lib/session'
+import { useUpdates } from '@/lib/updates'
 import { debugInfo, parseConsoleVersion, versionsDiffer, type InstallVersions, type ServiceVersion } from '@/lib/version'
 
 /** The layout renders it per request, so it names the running container. */
@@ -43,6 +44,7 @@ const Version = ({ of }: { of: ServiceVersion }) => (
 
 export function AboutDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const { me } = useSession()
+  const updates = useUpdates()
   const [install, setInstall] = useState<InstallVersions | null>(null)
   const [failed, setFailed] = useState(false)
   const [copy, setCopy] = useState<'idle' | 'copied' | 'failed'>('idle')
@@ -106,6 +108,19 @@ export function AboutDialog({ open, onOpenChange }: { open: boolean; onOpenChang
           <Row name="Deployment">
             {install ? (install.deploymentMode === 'self_hosted' ? 'Self-hosted' : 'CheckRail Cloud') : pending}
           </Row>
+          {updates ? (
+            <Row name="Updates">
+              {!updates.enabled
+                ? 'Check is turned off'
+                : !updates.checkedAt
+                  ? 'GitHub did not answer'
+                  : updates.releases[0]
+                    ? `v${updates.releases[0].version} available`
+                    : /^\d+\.\d+\.\d+$/.test(updates.current ?? '')
+                      ? 'Up to date'
+                      : 'Unknown'}
+            </Row>
+          ) : null}
         </dl>
         <p className="m-0 text-[13px] text-muted-foreground">
           Copies the versions above, your browser and your organization ID, which may contain your company’s name. No emails or
