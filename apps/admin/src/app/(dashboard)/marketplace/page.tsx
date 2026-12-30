@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import { BadgeCheck, Plus, Search, Sparkles } from 'lucide-react'
 import { openDraft } from '@/components/bundles/bundle'
 import { ConnectorStatusBadge } from '@/components/connectors/status'
-import { SIGN_IN, type CatalogConnector, type CatalogSkill, type Connector } from '@/components/connectors/types'
+import { SIGN_IN, entryOf, type CatalogConnector, type CatalogSkill, type Connector } from '@/components/connectors/types'
 import { VendorLogo } from '@/components/connectors/vendor-logo'
 import {
   DropdownMenu,
@@ -42,7 +42,7 @@ export default function MarketplacePage() {
   const router = useRouter()
   const params = useSearchParams()
   const [catalog, setCatalog] = useState<Catalog | null>(null)
-  const [added, setAdded] = useState<Map<string, Connector>>(new Map())
+  const [added, setAdded] = useState<Connector[]>([])
   const [packs, setPacks] = useState<Map<string, PackRow>>(new Map())
   const [bundles, setBundles] = useState<BundleRow[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -72,7 +72,7 @@ export default function MarketplacePage() {
       .then(([m, c, s, b]) => {
         setBundles(b.bundles)
         setCatalog(m)
-        setAdded(new Map(c.connectors.map((x) => [x.slug, x])))
+        setAdded(c.connectors)
         setPacks(new Map(s.skillPacks.map((p) => [p.slug, p])))
       })
       .catch((e) => setError(e instanceof Error ? e.message : 'Could not load the marketplace'))
@@ -130,7 +130,7 @@ export default function MarketplacePage() {
   }
 
   const connectorCard = (c: CatalogConnector) => {
-                  const mine = added.get(c.slug)
+                  const mine = added.filter((x) => entryOf(x, catalog?.connectors ?? []) === c)
                   if (c.unavailable) {
                     return (
                       <div key={c.slug} className="tile items-start opacity-60" aria-disabled="true">
@@ -148,35 +148,63 @@ export default function MarketplacePage() {
                       </div>
                     )
                   }
+                  const addHref = `/connectors/new?template=${encodeURIComponent(c.slug)}`
+                  const only = mine.length === 1 ? mine[0]! : null
                   return (
-                    <Link
-                      key={c.slug}
-                      className="tile relative items-start"
-                      href={mine ? `/connectors/${encodeURIComponent(c.slug)}` : `/connectors/new?template=${encodeURIComponent(c.slug)}&from=marketplace`}
-                    >
+                    <div key={c.slug} className="tile relative items-start">
                       <VendorLogo name={c.name} icon={c.icon} />
-                      <span className="flex min-w-0 flex-col gap-1 pr-10">
+                      <span className={`flex min-w-0 flex-1 flex-col gap-1 ${mine.length ? '' : 'pr-10'}`}>
                         <span className="flex flex-wrap items-center gap-1.5">
-                          <b className="font-semibold">{c.name}</b>
+                          {mine.length > 1 ? (
+                            <b className="font-semibold">{c.name}</b>
+                          ) : (
+                            // Stretched over the tile: a click anywhere but "Add another" follows it.
+                            <Link
+                              className="font-semibold text-foreground no-underline after:absolute after:inset-0 after:rounded-xl"
+                              href={only ? `/connectors/${encodeURIComponent(only.slug)}` : `${addHref}&from=marketplace`}
+                            >
+                              {c.name}
+                            </Link>
+                          )}
                           <BadgeCheck className="size-4 text-allowed" aria-label="Curated" />
                           {c.status === 'preview' ? <span className="badge b-pend">Preview</span> : null}
+                          {only ? (
+                            <span className="ml-auto">
+                              <ConnectorStatusBadge status={only.status} />
+                            </span>
+                          ) : null}
                         </span>
                         <span className="line-clamp-2 text-muted-foreground">{c.description}</span>
                         <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                           By {c.publisher}
                           <span className={SIGN_IN[c.signIn].cls}>{SIGN_IN[c.signIn].label}</span>
                         </span>
+                        {mine.length > 1 ? (
+                          <ul className="m-0 flex list-none flex-col gap-1.5 p-0 pt-1.5" aria-label={`Your ${c.name} connectors`}>
+                            {mine.map((x) => (
+                              <li key={x.id} className="flex items-center justify-between gap-2">
+                                <Link className="name-link min-w-0 truncate" href={`/connectors/${encodeURIComponent(x.slug)}`}>
+                                  {x.name}
+                                </Link>
+                                <ConnectorStatusBadge status={x.status} />
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
+                        {/* Without a sign-in there are no keys to tell copies apart. */}
+                        {mine.length && c.signIn !== 'none' ? (
+                          <Link className="btn btn-sm relative mt-1.5 self-start" href={`${addHref}&another=1`} aria-label={`Add another ${c.name}`}>
+                            <Plus className="size-3.5" aria-hidden />
+                            Add another
+                          </Link>
+                        ) : null}
                       </span>
-                      <span className="absolute top-3.5 right-3.5">
-                        {mine ? (
-                          <ConnectorStatusBadge status={mine.status} />
-                        ) : (
-                          <span className="logo logo-sm bg-card" aria-label={`Add ${c.name}`}>
-                            <Plus className="size-4" aria-hidden />
-                          </span>
-                        )}
-                      </span>
-                    </Link>
+                      {mine.length ? null : (
+                        <span className="logo logo-sm absolute top-3.5 right-3.5 bg-card" aria-hidden>
+                          <Plus className="size-4" />
+                        </span>
+                      )}
+                    </div>
                   )
   }
 
