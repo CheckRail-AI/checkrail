@@ -254,6 +254,18 @@ export async function registerClient(
   }
 }
 
+/**
+ * RFC 8707 resource for a server URL with a query: providers differ on whether it is part of the resource, so
+ * use the one they advertise (RFC 9728). One naming another server is ignored: its tokens are not ours to request.
+ */
+export async function resourceFor(serverUrl: string, fetch: Fetch): Promise<string> {
+  if (!serverUrl.includes('?')) return serverUrl
+  const { origin, pathname, search } = new URL(serverUrl)
+  const prm = await getJson(fetch, `${origin}/.well-known/oauth-protected-resource${pathname.replace(/\/$/, '')}${search}`)
+  const resource = str(prm?.resource)
+  return resource?.split('?')[0] === serverUrl.split('?')[0] ? resource! : serverUrl
+}
+
 export function authorizationUrl(
   endpoints: Pick<UpstreamEndpoints, 'authorizationEndpoint'>,
   input: { clientId: string; redirectUri: string; state: string; codeChallenge: string; scopes: string[]; resource: string },

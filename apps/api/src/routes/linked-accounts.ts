@@ -7,6 +7,7 @@ import {
   open,
   pickClientAuthMethod,
   registerClient,
+  resourceFor,
   safeFetch,
   tokenAad,
   UpstreamOAuthError,
@@ -148,7 +149,7 @@ linkedAccounts.get("/v1/linked-accounts/callback", rateLimit({ windowMs: 60_000,
     const verifier = open(key, row.codeVerifierCiphertext, `link-state:${member.memberId}:${app.id}`).toString("utf8");
     const tokens = await exchangeCode(
       await upstreamClient(app),
-      { code, codeVerifier: verifier, redirectUri: linkCallbackUrl(), resource: server.url! },
+      { code, codeVerifier: verifier, redirectUri: linkCallbackUrl(), resource: await resourceFor(server.url!, safeFetch) },
       safeFetch,
     );
     const ids = { organizationId: member.organizationId, memberId: member.memberId, appId: app.id };

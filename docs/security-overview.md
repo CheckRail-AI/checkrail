@@ -77,7 +77,7 @@ CheckRail separates **device-local static secrets** from **server-brokered crede
 | Aspect | CheckRail Cloud (`checkrail.ai`) | Self-Hosted (`DEPLOYMENT_MODE=self_hosted`) |
 |--------|----------------------------------|---------------------------------------------|
 | Hosting | EU multi-tenant cloud operated by CheckRail | Your own VPC / Docker / Kubernetes |
-| Data residency | EU infrastructure; Postgres + gateway managed by CheckRail | 100% inside your network; no call home |
+| Data residency | EU infrastructure; Postgres + gateway managed by CheckRail | 100% inside your network. The API reads CheckRail's public GitHub releases once a day and sends nothing about you; an admin can [turn it off](./self-hosting.md#update-check) |
 | License / telemetry | Commercial seat-band plans; opt-in EU analytics on `app.checkrail.ai` | **Free, no license key, unlimited seats** ([ADR-0026](./adr/0026-open-source-and-free-self-host.md)); analytics env vars forcibly stripped on boot (`apps/api/src/env.ts`) |
 | Encryption KEK | Managed by CheckRail Cloud | Held exclusively by you (`CHECKRAIL_CREDENTIAL_KEK`) |
 | Desktop agent | Signed & notarized by CheckRail pointing at `*.checkrail.ai` | Built and signed by you pointing at your own API/gateway URLs ([docs/self-hosting.md](./self-hosting.md#build-your-own-desktop-agent)) |

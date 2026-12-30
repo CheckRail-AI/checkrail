@@ -20,6 +20,7 @@ export interface AgentStatus {
   pendingSecrets: string[]
   accessRevoked: boolean
   agentVersion: string
+  update: { version: string; state: 'notice' | 'waiting' | 'ready' | 'readyAsksAdmin' } | null
 }
 
 export type AppView =

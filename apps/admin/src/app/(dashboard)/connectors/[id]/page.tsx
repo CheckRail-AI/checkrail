@@ -53,10 +53,13 @@ const originOf = (url: string) => {
 }
 
 /** What moving to `next` does to this connector's sign-in, in the same terms the API applies them (ADR-0022 §4). */
-function moveNotes(connector: Detail, next: string): { credential: string | null; notes: string[] } {
+function moveNotes(connector: Detail, next: string, scopesChanged: boolean): { credential: string | null; notes: string[] } {
   const host = hostOf(next)
   const moved = originOf(next) !== originOf(connector.url)
-  const notes = ['Access, tool policy and the tool list stay. It takes effect at once and is recorded as a review decided by you.']
+  const notes = [
+    'Access, tool policy and the tool list stay. It takes effect at once and is recorded as a review decided by you.',
+    'A policy rule that names a tool stops matching if the new URL renamed that tool, and a tool no rule matches is allowed. Check the Changes tab afterwards.',
+  ]
   if (connector.status === 'disabled') notes.push('The connector stays disabled.')
   if (connector.auth.type === 'static_headers') {
     return { credential: `Every call will send your stored ${connector.auth.headerNames.join(', ')} to ${host}. Check this address before you change it.`, notes }
@@ -65,9 +68,9 @@ function moveNotes(connector: Detail, next: string): { credential: string | null
     return { credential: `Every call will send a token from your shared OAuth client to ${host}. Check this address before you change it.`, notes }
   }
   if (connector.auth.type === 'oauth') {
-    if (!moved) notes.push('Linked accounts stay linked: this is the same server.')
+    if (!moved && !scopesChanged) notes.push('Linked accounts stay linked: this is the same server.')
     else {
-      notes.push(`This is a different server, so ${connector.linkedAccounts ?? 0} linked account${connector.linkedAccounts === 1 ? ' is' : 's are'} revoked and members link again.`)
+      notes.push(`${moved ? 'This is a different server' : 'The scopes change'}, so ${connector.linkedAccounts ?? 0} linked account${connector.linkedAccounts === 1 ? ' is' : 's are'} revoked and members link again.`)
       notes.push(
         connector.signIn?.source === 'dcr' || connector.signIn?.source === 'cimd'
           ? 'The self-registered OAuth app is removed too: an admin registers again on the Sign-in tab.'
@@ -85,13 +88,19 @@ function moveNotes(connector: Detail, next: string): { credential: string | null
  * after instead; a wrong url costs an outage until it is changed again. Upgrade
  * path: a pending url the gateway can test without recording a catalog.
  */
-function ChangeUrlDialog({ connector, onClose, onChanged }: { connector: Detail; onClose: () => void; onChanged: (message: string) => Promise<void> }) {
+function ChangeUrlDialog({ connector, catalogEntry, onClose, onChanged }: { connector: Detail; catalogEntry: CatalogConnector | undefined; onClose: () => void; onChanged: (message: string) => Promise<void> }) {
+  const current = connector.auth.type === 'oauth' ? connector.auth.scopes : null
   const [url, setUrl] = useState('')
+  const [scopeText, setScopeText] = useState(current?.join(' ') ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const next = url.trim()
   const valid = next !== connector.url && originOf(next) !== null && /^https?:$/.test(new URL(next).protocol)
-  const impact = valid ? moveNotes(connector, next) : null
+  const scopes = [...new Set(scopeText.split(/[\s,]+/).filter(Boolean))]
+  const scopesChanged = current !== null && [...scopes].sort().join(' ') !== [...new Set(current)].sort().join(' ')
+  const impact = valid ? moveNotes(connector, next, scopesChanged) : null
+  // The vendor moved to a new version on the same host (Atlassian v1 → v2): offer the Marketplace's URL and scopes.
+  const newer = catalogEntry && catalogEntry.url !== connector.url && originOf(catalogEntry.url) === originOf(connector.url) ? catalogEntry : null
 
   async function save() {
     setBusy(true)
@@ -99,7 +108,7 @@ function ChangeUrlDialog({ connector, onClose, onChanged }: { connector: Detail;
     try {
       const r = await apiFetch<{ linkedAccountsRevoked: number; oauthAppRemoved: boolean; inlineInBundle: boolean }>(`/v1/connectors/${encodeURIComponent(connector.slug)}/url`, {
         method: 'POST',
-        body: JSON.stringify({ url: next }),
+        body: JSON.stringify({ url: next, ...(scopesChanged ? { scopes } : {}) }),
       })
       await onChanged(
         [
@@ -133,6 +142,26 @@ function ChangeUrlDialog({ connector, onClose, onChanged }: { connector: Detail;
           </label>
           <input id="new-url" className="input mono" type="url" placeholder="https://mcp.example.com/mcp" autoFocus value={url} onChange={(e) => setUrl(e.target.value)} />
         </div>
+        {newer && next !== newer.url ? (
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              setUrl(newer.url)
+              if (current) setScopeText(newer.scopes)
+            }}
+          >
+            Use the Marketplace’s current URL{current ? ' and scopes' : ''}
+          </button>
+        ) : null}
+        {current ? (
+          <div className="flex flex-col gap-1.5">
+            <label className="label m-0" htmlFor="new-scopes">
+              Scopes
+            </label>
+            <textarea id="new-scopes" className="input mono text-[13px]" rows={3} placeholder="provider default" value={scopeText} onChange={(e) => setScopeText(e.target.value)} />
+          </div>
+        ) : null}
         {impact?.credential ? <p className="m-0 text-credential">{impact.credential}</p> : null}
         {impact?.notes.map((note) => (
           <p key={note} className="m-0 text-[13px] text-muted-foreground">
@@ -847,6 +876,7 @@ export default function ConnectorDetailPage() {
       {changingUrl ? (
         <ChangeUrlDialog
           connector={connector}
+          catalogEntry={catalogEntry}
           onClose={() => setChangingUrl(false)}
           onChanged={async (text) => {
             setChangingUrl(false)

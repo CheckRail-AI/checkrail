@@ -218,6 +218,7 @@ Git hooks (installed by `npm install`) run `npm run typecheck` on commit and typ
 | [.github/workflows/adapters.yml](./.github/workflows/adapters.yml) | `packages/adapters-*`, `manifest-schema`, `inventory-schema`, `desktop-engine`, `fixtures/`, lockfile | `npm test` on macOS + Windows |
 | [.github/workflows/adapter-drift.yml](./.github/workflows/adapter-drift.yml) | push to `main` touching `packages/adapters-*/**`, manual dispatch | diff adapters against `CheckRail-AI/agent-census` |
 | [.github/workflows/admin.yml](./.github/workflows/admin.yml) | `apps/admin/**`, `apps/api/**`, and the packages they import | `next build` + API tests |
+| [.github/workflows/catalog.yml](./.github/workflows/catalog.yml) | daily, manual dispatch; PRs touching the catalog or the script | ask every Marketplace MCP server address to answer, without credentials (PRs run only the script's tests) |
 | [.github/workflows/desktop.yml](./.github/workflows/desktop.yml) | `apps/desktop/**`, `packages/desktop-engine/**` | macOS + Windows, each job only when its inputs change: `cargo test` (Rust), unsigned `tauri build` (app), Linux engine bundle check (engine) |
 | [.github/workflows/docker-publish.yml](./.github/workflows/docker-publish.yml) | PRs + releases + `v*` tags + manual dispatch | build `api`/`gateway`/`admin`/`connector-host` images; push to GHCR on releases/tags/dispatch |
 | [.github/workflows/gateway.yml](./.github/workflows/gateway.yml) | `apps/gateway/**`, `apps/connector-host/**`, `apps/api/prisma/**` | gateway + connector-host tests |

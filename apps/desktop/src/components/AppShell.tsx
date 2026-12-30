@@ -7,6 +7,7 @@ import { Usage } from '../screens/Usage'
 import { Settings } from '../screens/Settings'
 import { CheckRailLogo } from './CheckRailLogo'
 import { useTheme } from './ThemeProvider'
+import { UpdateBanner } from './UpdateBanner'
 
 function healthPill(status: AgentStatus) {
   if (status.accessRevoked) return { cls: 'bad', label: 'Access revoked' }
@@ -22,6 +23,7 @@ export function AppShell({
   onView: (v: AppView) => void
 }) {
   const [tab, setTab] = useState<TabId>('overview')
+  const [later, setLater] = useState<string | null>(null)
   const { theme, setTheme } = useTheme()
   const health = healthPill(status)
 
@@ -80,12 +82,18 @@ export function AppShell({
       </header>
       <Tabs active={tab} onChange={setTab} />
       <main className="app-content">
+        {tab === 'overview' && status.update && status.update.version !== later && (
+          <UpdateBanner update={status.update} onLater={() => setLater(status.update!.version)} />
+        )}
         {tab === 'overview' && <Overview status={status} onView={onView} />}
         {tab === 'configuration' && <Configuration active={tab === 'configuration'} />}
         {tab === 'usage' && <Usage active={tab === 'usage'} />}
         {tab === 'settings' && <Settings status={status} onView={onView} />}
       </main>
-      <footer className="app-footer">Version {status.agentVersion}</footer>
+      <footer className="app-footer">
+        Version {status.agentVersion}
+        {status.update && ` · ${status.update.version} ${status.update.state.startsWith('ready') ? 'ready to install' : 'available'}`}
+      </footer>
     </div>
   )
 }
