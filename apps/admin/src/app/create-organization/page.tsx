@@ -12,7 +12,7 @@ import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { DnsTxtRecord, DOMAIN_VERIFY_ERRORS, formatDomainError } from '@/components/domain-record'
-import { ConsentFields } from '@/components/consent'
+import { ConsentFields, termsTicked } from '@/components/consent'
 import { CheckRailLogo } from '@/components/CheckRailLogo'
 
 // ponytail: mirrors the start of FREE_MAIL in apps/api/src/lib/org-domain.ts, only to decide
@@ -64,6 +64,7 @@ export default function CreateOrganizationPage() {
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault()
+    const acceptTerms = termsTicked(e.currentTarget as HTMLFormElement)
     setError(null)
     setOwned(null)
     setLoading(true)
@@ -80,8 +81,7 @@ export default function CreateOrganizationPage() {
           name,
           slug,
           domain,
-          // The form cannot be sent without the box ticked.
-          ...(me?.consent ? { acceptTerms: true, ...(marketing ? { marketing } : {}) } : {}),
+          ...(me?.consent ? { acceptTerms, ...(marketing ? { marketing } : {}) } : {}),
         }),
       })
       await authClient.organization.setActive({ organizationId: res.organizationId })

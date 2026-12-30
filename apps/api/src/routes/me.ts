@@ -74,7 +74,7 @@ me.get('/v1/me', async (c) => {
         canCreateOrganization: !scope.scoped && (env.selfServeSignup || env.openSignup),
         member: null,
         productRoles: [],
-        consent: await consentState(session.user.id, null),
+        consent: scope.scoped ? null : await consentState(session.user.id, null),
         isPlatformOperator: isPlatformOperatorFlag,
         billing: null,
         entitlements: { checkrailAgent: false },

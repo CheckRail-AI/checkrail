@@ -29,6 +29,7 @@ export default function AcceptInviteSuccessPage() {
   }, [])
 
   const orgName = me?.organization?.name ?? null
+  if (loading) return <div className="flex min-h-screen items-center justify-center bg-background text-muted-foreground">Loading…</div>
   if (me?.consent?.termsRequired) return <TermsGate me={me} onDone={load} />
 
   return (
@@ -40,7 +41,7 @@ export default function AcceptInviteSuccessPage() {
             <CheckRailLogo variant="stacked" size={130} />
           </div>
           <CardTitle className="text-2xl font-bold tracking-tight text-center font-heading mt-2">
-            {loading ? 'Welcome' : orgName ? `You're in ${orgName}` : 'Welcome'}
+            {orgName ? `You're in ${orgName}` : 'Welcome'}
           </CardTitle>
           <CardDescription className="text-center text-muted-foreground/80">
             Your organization membership is active.

@@ -82,6 +82,9 @@ export function MarketingText() {
   )
 }
 
+/** What the person really ticked: the stored record is proof, so it never rests on `required` alone. The API refuses false. */
+export const termsTicked = (form: HTMLFormElement) => new FormData(form).has('terms')
+
 /** Before the console, once: everyone who did not accept while creating an organization (invited, SSO, joined by domain). */
 export function TermsGate({ me, onDone }: { me: MeResponse; onDone: () => Promise<void> | void }) {
   const [marketing, setMarketing] = useState(false)
@@ -90,10 +93,11 @@ export function TermsGate({ me, onDone }: { me: MeResponse; onDone: () => Promis
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault()
+    const terms = termsTicked(e.currentTarget as HTMLFormElement)
     setBusy(true)
     setError(false)
     try {
-      await apiFetch('/v1/me/consent', { method: 'POST', body: JSON.stringify({ terms: true, ...(marketing ? { marketing } : {}) }) })
+      await apiFetch('/v1/me/consent', { method: 'POST', body: JSON.stringify({ terms, ...(marketing ? { marketing } : {}) }) })
       await onDone()
     } catch {
       setError(true)

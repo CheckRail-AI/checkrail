@@ -67,10 +67,10 @@ describe('terms and marketing consent', () => {
   })
 
   it('asks everyone who joined another way once, and an owner for each organization', async () => {
-    const [bob] = [await newUser('bob')]
-    const [first, second] = [orgs[0]!, `org-${run}`]
-    await db.organization.create({ data: { id: second, name: 'Two', slug: `two-${run}`, createdAt: new Date() } })
-    orgs.push(second)
+    const bob = await newUser('bob')
+    const [first, second] = [`org-a-${run}`, `org-b-${run}`]
+    for (const id of [first, second]) await db.organization.create({ data: { id, name: id, slug: id, createdAt: new Date() } })
+    orgs.push(first, second)
     await join(bob.id, first, 'member')
     assert.equal((await consent(bob.cookie))?.termsRequired, true)
     assert.equal((await post(bob.cookie, { terms: true })).status, 200)
