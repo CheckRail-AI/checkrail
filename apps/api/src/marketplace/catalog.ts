@@ -832,13 +832,16 @@ const hostOf = (url: string | null | undefined) => {
 }
 
 /**
- * An org connector's icon: the Marketplace entry at the same host, else the one it was added
- * from (same slug; hosted entries live on connector-host, so only the slug finds them). Null for
+ * An org connector's icon: the Marketplace entry at the same URL (a hosted one only on this
+ * deployment's connector-host) or host, else the one with the same slug. Null for
  * the org's own servers, which keep the monogram: their hosts are never fetched.
  */
-export function connectorIcon(c: { slug: string; url?: string | null }): string | null {
+export function connectorIcon(c: { slug: string; url?: string | null }, connectorHostUrl?: string): string | null {
   const host = hostOf(c.url)
-  const entry = (host && CONNECTORS.find((e) => !e.hosted && hostOf(e.url) === host)) || CONNECTORS.find((e) => e.slug === c.slug)
+  const entry =
+    (c.url && curatedConnector(c.url, connectorHostUrl)) ||
+    (host && CONNECTORS.find((e) => !e.hosted && hostOf(e.url) === host)) ||
+    CONNECTORS.find((e) => e.slug === c.slug)
   const site = entry ? siteOf(entry) : null
   return site ? iconPath(site) : null
 }

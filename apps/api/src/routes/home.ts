@@ -273,7 +273,7 @@ home.get('/v1/me/access', async (c) => {
       return {
         slug: server.id,
         name: server.displayName ?? server.id,
-        icon: connectorIcon({ slug: server.id, url: server.url }),
+        icon: connectorIcon({ slug: server.id, url: server.url }, env.connectorHostUrl),
         summary: policySummary(policy.rules, server.id, policy.subject, tools.length ? tools : null),
         signIn: server.auth?.type !== 'oauth' ? 'none' : !app ? 'not_configured' : app.linkedAccounts.length ? 'linked' : 'not_linked',
       }

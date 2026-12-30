@@ -183,6 +183,10 @@ describe('marketplace icons', async () => {
     assert.equal(connectorIcon({ slug: 'hunter', url: 'https://mcp.hunter.io/mcp' }), '/v1/public/marketplace-icons/hunter.io')
     assert.equal(connectorIcon({ slug: 'internal', url: 'https://backyard.example.com/mcp' }), null)
     assert.equal(connectorIcon({ slug: 'internal', url: 'not a url' }), null)
+    // A second copy of a hosted entry has its own id, so only its connector-host URL tells what it is.
+    const copy = { slug: 'mailjet-brand-b', url: 'https://connectors.example/mailjet/mcp' }
+    assert.equal(connectorIcon(copy, 'https://connectors.example'), '/v1/public/marketplace-icons/mailjet.com')
+    assert.equal(connectorIcon(copy, 'https://other.example'), null)
   })
 
   it('the route serves catalog domains only, so it cannot be pointed at another host', async () => {

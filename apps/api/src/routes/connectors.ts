@@ -97,7 +97,7 @@ function view(row: McpServer & { access?: McpServerAccess[] }, app: Pick<Upstrea
     name: row.name,
     description: row.description,
     url: row.url,
-    icon: connectorIcon(row),
+    icon: connectorIcon(row, env.connectorHostUrl),
     transport: row.transport,
     auth,
     status: lifecycle(row, app),
