@@ -9,7 +9,7 @@ import { PresetPicker, type AgentClientRef } from '@/components/connectors/polic
 import { ClientCredentialsSetup, HeadersSetup, LockDownPanel, SetupSteps, SignInReady, SignInSetup, afterRegisterSteps, type Overview } from '@/components/connectors/sign-in-setup'
 import { VendorLogo } from '@/components/connectors/vendor-logo'
 import { TestPanel } from '@/components/connectors/test-panel'
-import { SIGN_IN, hostOf, type CatalogConnector, type CatalogTool, type Connector, type TeamRef } from '@/components/connectors/types'
+import { SIGN_IN, copyId, entryDefaults, entryOf, hostOf, type CatalogConnector, type CatalogTool, type Connector, type TeamRef } from '@/components/connectors/types'
 import { apiFetch, ApiError } from '@/lib/api'
 import { useSession } from '@/lib/session'
 
@@ -40,10 +40,10 @@ const SEVERITY_CLS: Record<RiskFinding['severity'], string> = {
   info: 'badge',
 }
 
-/** A Marketplace entry's draft defaults. */
-function fromCatalog(t: CatalogConnector): Form {
+/** A Marketplace entry's draft defaults; `taken` ids are stepped over. */
+function fromCatalog(t: CatalogConnector, taken: ReadonlySet<string>): Form {
   const authType: AuthChoice = t.signIn === 'headers' ? 'static_headers' : t.signIn === 'none' ? 'none' : 'oauth'
-  return { slug: t.slug, name: t.name, url: t.url, transport: t.transport, authType, scopes: t.scopes }
+  return { ...entryDefaults(t, taken), url: t.url, transport: t.transport, authType, scopes: t.scopes }
 }
 
 /** A custom URL's draft defaults: the host's main label as id and name, SSE when the path says so. */
@@ -76,6 +76,10 @@ export default function NewConnectorPage() {
   const [form, setForm] = useState<Form>(EMPTY)
   const [catalog, setCatalog] = useState<CatalogConnector[]>([])
   const [filter, setFilter] = useState('')
+  // What the org had on arrival. ?another=1 is "Add another" in the Marketplace: name the copy, then create it.
+  const [existing, setExisting] = useState<Connector[]>([])
+  const [another, setAnother] = useState(params.get('another') === '1')
+  const [idEdited, setIdEdited] = useState(false)
   const [connector, setConnector] = useState<Connector | null>(null)
   const [overview, setOverview] = useState<Overview | null>(null)
   const [tools, setTools] = useState<CatalogTool[]>([])
@@ -112,21 +116,37 @@ export default function NewConnectorPage() {
   }, [autoEntry, loading, hasRole, isSecurity, router])
   // The catalog arrives once; the entry named in ?template= fills the form.
   useEffect(() => {
-    apiFetch<{ connectors: CatalogConnector[] }>('/v1/marketplace')
-      .then((r) => {
+    Promise.all([
+      apiFetch<{ connectors: CatalogConnector[] }>('/v1/marketplace'),
+      // Without the list, suggestions may clash; the API still refuses a taken id.
+      apiFetch<{ connectors: Connector[] }>('/v1/connectors').catch(() => ({ connectors: [] })),
+    ])
+      .then(([r, { connectors }]) => {
         const addable = r.connectors.filter((x) => !x.unavailable)
         setCatalog(addable)
+        setExisting(connectors)
         const t = addable.find((x) => x.slug === picked)
         // An entry this deployment doesn't list (a hosted one without connector-host, or a stale link) opens the custom form.
         if (t) {
-          const f = fromCatalog(t)
-          setForm(f)
+          const f = fromCatalog(t, new Set(connectors.map((c) => c.slug)))
+          // A URL typed while this loaded stays.
+          setForm((typed) => (typed === EMPTY ? f : typed))
+          // The entry's id belongs to another service's connector: ask for one instead of opening that.
+          const clash = connectors.find((c) => c.slug === t.slug)
+          const elsewhere = clash !== undefined && entryOf(clash, addable) !== t
+          if (elsewhere) setAnother(true)
           // Clicked in the Marketplace: the service is chosen, so create the draft and open on Sign-in.
           // A bare ?template= link (pasted, bookmarked) still lands here on Pick and creates nothing by itself.
-          if (params.get('from') === 'marketplace') setAutoEntry(f)
-        } else if (picked !== 'custom') setPicked('custom')
+          if (params.get('from') === 'marketplace' && !another && !elsewhere) setAutoEntry({ ...f, slug: t.slug, name: t.name })
+        } else {
+          setPicked('custom')
+          setAnother(false)
+        }
       })
-      .catch(() => setPicked('custom'))
+      .catch(() => {
+        setPicked('custom')
+        setAnother(false)
+      })
     // Once, with the starting pick.
   }, [])
 
@@ -235,7 +255,9 @@ export default function NewConnectorPage() {
     }
   })()
   // The API enforces https (http only for local development); this only catches typos early.
-  const pickValid = /^[a-z0-9][a-z0-9-]{0,62}$/.test(form.slug.trim()) && form.name.trim() && urlValid
+  const taken = new Set(existing.map((c) => c.slug))
+  const idTaken = !connector && taken.has(form.slug.trim())
+  const pickValid = /^[a-z0-9][a-z0-9-]{0,62}$/.test(form.slug.trim()) && !idTaken && form.name.trim() && urlValid
   const name = connector?.name ?? form.name
   const access: Access = connector?.access ?? { allMembers: false, teamIds: [] }
   const who = access.allMembers ? 'all members' : teams.filter((t) => access.teamIds.includes(t.id)).map((t) => t.name).join(', ')
@@ -256,6 +278,10 @@ export default function NewConnectorPage() {
           : 'Test to continue'
         : 'Continue'
   const custom = picked === 'custom'
+  const entry = custom ? undefined : catalog.find((t) => t.slug === picked)
+  const siblings = entry ? existing.filter((c) => entryOf(c, catalog) === entry) : []
+  // Another connector for a service the org already has (or whose id is taken): it needs its own name and id.
+  const copying = entry !== undefined && (another || siblings.length > 0 || taken.has(entry.slug))
 
   if (done) {
     return (
@@ -320,74 +346,106 @@ export default function NewConnectorPage() {
             <>
               <div className="flex flex-col gap-1.5">
                 <span className="kicker">Step 1 of 7</span>
-                <h2 className="m-0 text-xl font-semibold">Which service?</h2>
-                <p className="m-0 text-muted-foreground">
-                  Marketplace entries come with the server URL, sign-in type and provider lock-down steps filled in.{' '}
-                  <Link href="/marketplace">Browse the Marketplace</Link>
+                <h2 className="m-0 text-xl font-semibold">{another ? `Add another ${entry?.name ?? 'connector'}` : 'Which service?'}</h2>
+                <p className="m-0 max-w-[640px] text-muted-foreground">
+                  {another ? (
+                    'Name this one so people can tell them apart. It gets its own credentials, access and tool policy; the connectors you already have stay as they are.'
+                  ) : (
+                    <>
+                      Marketplace entries come with the server URL, sign-in type and provider lock-down steps filled in.{' '}
+                      <Link href="/marketplace">Browse the Marketplace</Link>
+                    </>
+                  )}
                 </p>
               </div>
-              <div className="max-w-[360px]">
-                <label htmlFor="catalog-filter" className="sr-only">
-                  Filter the Marketplace
-                </label>
-                <input
-                  id="catalog-filter"
-                  className="input"
-                  type="search"
-                  placeholder="Filter by name"
-                  value={filter}
-                  onChange={(e) => setFilter(e.target.value)}
-                />
-              </div>
-              <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr))]" role="group" aria-label="Marketplace">
-                {catalog
-                  .filter((t) => t.slug === picked || `${t.name} ${t.publisher}`.toLowerCase().includes(filter.trim().toLowerCase()))
-                  .map((t) => (
-                  <button
-                    key={t.slug}
-                    type="button"
-                    className={picked === t.slug ? 'pick pick-on' : 'pick'}
-                    aria-pressed={picked === t.slug}
-                    disabled={Boolean(connector)}
-                    onClick={() => {
-                      setPicked(t.slug)
-                      setForm(fromCatalog(t))
+              {another ? null : (
+                <>
+                <div className="max-w-[360px]">
+                  <label htmlFor="catalog-filter" className="sr-only">
+                    Filter the Marketplace
+                  </label>
+                  <input
+                    id="catalog-filter"
+                    className="input"
+                    type="search"
+                    placeholder="Filter by name"
+                    value={filter}
+                    onChange={(e) => setFilter(e.target.value)}
+                  />
+                </div>
+                <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr))]" role="group" aria-label="Marketplace">
+                  {catalog
+                    .filter((t) => t.slug === picked || `${t.name} ${t.publisher}`.toLowerCase().includes(filter.trim().toLowerCase()))
+                    .map((t) => (
+                    <button
+                      key={t.slug}
+                      type="button"
+                      className={picked === t.slug ? 'pick pick-on' : 'pick'}
+                      aria-pressed={picked === t.slug}
+                      disabled={Boolean(connector)}
+                      onClick={() => {
+                        setPicked(t.slug)
+                        setIdEdited(false)
+                        setForm(fromCatalog(t, taken))
+                      }}
+                    >
+                      <VendorLogo name={t.name} icon={t.icon} className="logo" />
+                      <span className="flex flex-col">
+                        <b>{t.name}</b>
+                        <span className="text-xs text-muted-foreground">{SIGN_IN[t.signIn].label} · {t.description}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                <div className="flex max-w-[560px] flex-col gap-1.5">
+                  <label className="label m-0" htmlFor="custom-url">
+                    Or paste a remote MCP server URL
+                  </label>
+                  <input
+                    id="custom-url"
+                    className="input mono"
+                    type="url"
+                    placeholder="https://mcp.example.com/mcp"
+                    disabled={Boolean(connector) && !custom}
+                    value={custom ? form.url : ''}
+                    onChange={(e) => {
+                      // A draft keeps its name, id and sign-in when only the URL is corrected.
+                      if (connector) return setForm({ ...form, url: e.target.value.trim() })
+                      setPicked('custom')
+                      setForm(fromUrl(e.target.value.trim()))
                     }}
-                  >
-                    <VendorLogo name={t.name} icon={t.icon} className="logo" />
-                    <span className="flex flex-col">
-                      <b>{t.name}</b>
-                      <span className="text-xs text-muted-foreground">{SIGN_IN[t.signIn].label} · {t.description}</span>
+                  />
+                </div>
+                </>
+              )}
+              {another && !entry ? <div className="h-16 max-w-[560px] animate-pulse rounded-xl bg-secondary" aria-label="Loading the service" /> : null}
+              {copying && siblings.length ? (
+                <p className="m-0 text-[13px] text-muted-foreground">
+                  Already added:{' '}
+                  {siblings.map((c, i) => (
+                    <span key={c.id}>
+                      {i ? ', ' : ''}
+                      {c.name} (<span className="mono">{c.slug}</span>)
                     </span>
-                  </button>
-                ))}
-              </div>
-              <div className="flex max-w-[560px] flex-col gap-1.5">
-                <label className="label m-0" htmlFor="custom-url">
-                  Or paste a remote MCP server URL
-                </label>
-                <input
-                  id="custom-url"
-                  className="input mono"
-                  type="url"
-                  placeholder="https://mcp.example.com/mcp"
-                  disabled={Boolean(connector) && !custom}
-                  value={custom ? form.url : ''}
-                  onChange={(e) => {
-                    // A draft keeps its name, id and sign-in when only the URL is corrected.
-                    if (connector) return setForm({ ...form, url: e.target.value.trim() })
-                    setPicked('custom')
-                    setForm(fromUrl(e.target.value.trim()))
-                  }}
-                />
-              </div>
-              {custom && form.url ? (
+                  ))}
+                </p>
+              ) : null}
+              {(custom && form.url) || copying ? (
                 <div className="grid max-w-[560px] gap-3 sm:grid-cols-2">
                   <div>
                     <label className="label" htmlFor="c-name">
                       Name
                     </label>
-                    <input id="c-name" className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+                    <input
+                      id="c-name"
+                      className="input"
+                      value={form.name}
+                      onChange={(e) => {
+                        const name = e.target.value
+                        // A copy's id follows its name until the id is edited by hand.
+                        setForm({ ...form, name, slug: entry && !connector && !idEdited ? copyId(name, entry.slug, taken) : form.slug })
+                      }}
+                    />
                   </div>
                   <div>
                     <label className="label" htmlFor="c-slug">
@@ -399,47 +457,59 @@ export default function NewConnectorPage() {
                       disabled={Boolean(connector)}
                       title={connector ? 'Fixed once the draft exists — delete the draft to use another id' : undefined}
                       value={form.slug}
-                      onChange={(e) => setForm({ ...form, slug: e.target.value.toLowerCase() })}
+                      aria-invalid={idTaken || undefined}
+                      aria-describedby="c-slug-help"
+                      onChange={(e) => {
+                        setIdEdited(e.target.value !== '')
+                        setForm({ ...form, slug: e.target.value.toLowerCase() })
+                      }}
                     />
+                    <p id="c-slug-help" className={`m-0 pt-1 text-[13px] ${idTaken ? 'text-denied' : 'text-muted-foreground'}`} aria-live="polite">
+                      {idTaken ? `A connector with the id “${form.slug.trim()}” already exists.` : connector ? 'Fixed once the draft exists.' : 'Lowercase letters, digits and dashes. It can’t change later.'}
+                    </p>
                   </div>
-                  <div>
-                    <label className="label" htmlFor="c-transport">
-                      Transport
-                    </label>
-                    <select id="c-transport" className="select" value={form.transport} onChange={(e) => setForm({ ...form, transport: e.target.value })}>
-                      <option value="http">Streamable HTTP</option>
-                      <option value="sse">SSE</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="label" htmlFor="c-auth">
-                      Sign-in
-                    </label>
-                    <select
-                      id="c-auth"
-                      className="select"
-                      value={form.authType}
-                      onChange={(e) => setForm({ ...form, authType: e.target.value as AuthChoice })}
-                    >
-                      <option value="oauth">Each member signs in (OAuth)</option>
-                      <option value="static_headers">Shared credential (token, password or API key)</option>
-                      <option value="client_credentials">Shared OAuth client credentials</option>
-                      <option value="none">None</option>
-                    </select>
-                  </div>
-                  {form.authType === 'oauth' || form.authType === 'client_credentials' ? (
-                    <div className="sm:col-span-2">
-                      <label className="label" htmlFor="c-scopes">
-                        Scopes (optional, space- or comma-separated)
+                  {custom ? (
+                    <>
+                    <div>
+                      <label className="label" htmlFor="c-transport">
+                        Transport
                       </label>
-                      <input
-                        id="c-scopes"
-                        className="input mono text-[13px]"
-                        placeholder="read write"
-                        value={form.scopes}
-                        onChange={(e) => setForm({ ...form, scopes: e.target.value })}
-                      />
+                      <select id="c-transport" className="select" value={form.transport} onChange={(e) => setForm({ ...form, transport: e.target.value })}>
+                        <option value="http">Streamable HTTP</option>
+                        <option value="sse">SSE</option>
+                      </select>
                     </div>
+                    <div>
+                      <label className="label" htmlFor="c-auth">
+                        Sign-in
+                      </label>
+                      <select
+                        id="c-auth"
+                        className="select"
+                        value={form.authType}
+                        onChange={(e) => setForm({ ...form, authType: e.target.value as AuthChoice })}
+                      >
+                        <option value="oauth">Each member signs in (OAuth)</option>
+                        <option value="static_headers">Shared credential (token, password or API key)</option>
+                        <option value="client_credentials">Shared OAuth client credentials</option>
+                        <option value="none">None</option>
+                      </select>
+                    </div>
+                    {form.authType === 'oauth' || form.authType === 'client_credentials' ? (
+                      <div className="sm:col-span-2">
+                        <label className="label" htmlFor="c-scopes">
+                          Scopes (optional, space- or comma-separated)
+                        </label>
+                        <input
+                          id="c-scopes"
+                          className="input mono text-[13px]"
+                          placeholder="read write"
+                          value={form.scopes}
+                          onChange={(e) => setForm({ ...form, scopes: e.target.value })}
+                        />
+                      </div>
+                    ) : null}
+                    </>
                   ) : null}
                 </div>
               ) : null}
@@ -471,7 +541,7 @@ export default function NewConnectorPage() {
                 <p className="m-0 text-credential">An admin sets up the credentials this connector uses. You can continue; enabling waits for it.</p>
               ) : connector?.auth.type === 'static_headers' ? (
                 <HeadersSetup
-                  credential={catalog.find((t) => t.slug === slug)?.credential}
+                  credential={entryOf(connector, catalog)?.credential}
                   slug={slug}
                   displayName={name}
                   existingNames={connector.auth.headerNames}

@@ -244,6 +244,14 @@ The whole flow, with the seed users ([ADR-0033](./docs/adr/0033-one-flow-for-bun
 5. **Change** next to *Who has it* names whoever would lose the bundle before you save.
 6. **Take offline** removes it from everyone and remembers who had it.
 
+### The same connector twice, by hand
+
+`apps/admin/e2e/connector-copies.spec.ts` covers this with Brevo; it needs only the API and the seed.
+
+1. As `admin@acme.local`: **Marketplace →** a service with a shared key, such as Brevo. Save a key.
+2. Back in **Marketplace**, its tile has **Add another**. The name starts as “Brevo 2”; the id follows the name until you edit it, and an id in use is refused.
+3. The copy’s credential form has the same labels as the first one. The tile then lists both connectors, each with its own key, access and tool policy.
+
 ### Smoke scripts (integration, no GUI)
 
 Against a **running API** on `API` (default `http://localhost:3001`):
