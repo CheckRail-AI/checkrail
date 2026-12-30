@@ -5,6 +5,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0](https://github.com/CheckRail-AI/checkrail/compare/v0.2.0...v0.3.0) (2026-12-30)
+
+
+### Added
+
+* **admin,api,gateway:** show the running version in About CheckRail ([#66](https://github.com/CheckRail-AI/checkrail/issues/66)) ([24db745](https://github.com/CheckRail-AI/checkrail/commit/24db7454d70b6054dcee6da206481d9b0bf4aaeb))
+* **admin,api:** add the same Marketplace connector more than once, each with its own key ([#64](https://github.com/CheckRail-AI/checkrail/issues/64)) ([d825354](https://github.com/CheckRail-AI/checkrail/commit/d82535411460139ec46a5ee48baeb45c68e4caa5))
+* **admin,api:** tell self-hosted admins about new versions ([#67](https://github.com/CheckRail-AI/checkrail/issues/67)) ([0228c65](https://github.com/CheckRail-AI/checkrail/commit/0228c651b79b77967799e301c454eee19c5a3fdc))
+* **api,admin:** add ten services to the Marketplace ([#65](https://github.com/CheckRail-AI/checkrail/issues/65)) ([304543a](https://github.com/CheckRail-AI/checkrail/commit/304543aa6cee846699940bfc40696f1ee4d31037))
+* **api,admin:** ask for the Terms and marketing emails at sign-up ([#73](https://github.com/CheckRail-AI/checkrail/issues/73)) ([4a6e745](https://github.com/CheckRail-AI/checkrail/commit/4a6e745b39085bf728ec2bb98da70c4308a3ab97))
+* **api,admin:** change a connector's OAuth scopes with its URL ([#63](https://github.com/CheckRail-AI/checkrail/issues/63)) ([158bcbd](https://github.com/CheckRail-AI/checkrail/commit/158bcbd1a033bf94b7487646a794bdd3989886c5))
+* **api,admin:** shorten the cloud trial to 7 days ([#74](https://github.com/CheckRail-AI/checkrail/issues/74)) ([94d9d44](https://github.com/CheckRail-AI/checkrail/commit/94d9d44f29ba0b53f238da46980485b7caa0811e))
+* **desktop,api,admin:** show outdated agents and let signed builds update themselves ([#69](https://github.com/CheckRail-AI/checkrail/issues/69)) ([c15dc04](https://github.com/CheckRail-AI/checkrail/commit/c15dc0423829ed91aa4c75740f1ca89a93b22f39))
+* **gateway,api,admin:** relay Google approval prompts and update the Workspace connectors ([#68](https://github.com/CheckRail-AI/checkrail/issues/68)) ([e4f10fd](https://github.com/CheckRail-AI/checkrail/commit/e4f10fda2e8a27ebd787baf597aa43d931ceab22))
+
+
+### Fixed
+
+* **admin:** mask text and labels in session replay ([#72](https://github.com/CheckRail-AI/checkrail/issues/72)) ([89ae852](https://github.com/CheckRail-AI/checkrail/commit/89ae852404c097de26f79397eb7750e91d20e43d))
+* **admin:** show Antigravity once on the AI tools page ([#59](https://github.com/CheckRail-AI/checkrail/issues/59)) ([c19295c](https://github.com/CheckRail-AI/checkrail/commit/c19295c5b01fccc6adcd1bd85a7e055f65e07d3f))
+* **api,gateway,credential-broker:** move the Atlassian connector to MCP v2 ([#61](https://github.com/CheckRail-AI/checkrail/issues/61)) ([3317a77](https://github.com/CheckRail-AI/checkrail/commit/3317a778a60075eec965f34a56b4516bcaa7231d))
+* **gateway,admin:** keep MCP sessions, read streamed answers, and correct Atlassian's setup step ([#70](https://github.com/CheckRail-AI/checkrail/issues/70)) ([1600dbb](https://github.com/CheckRail-AI/checkrail/commit/1600dbbc8d208402c1c58efbda07513917006539))
+
 ## [0.2.0](https://github.com/CheckRail-AI/checkrail/compare/v0.1.2...v0.2.0) (2026-12-27)
 
 
