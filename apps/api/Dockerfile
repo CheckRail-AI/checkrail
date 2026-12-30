@@ -110,6 +110,10 @@ COPY --chmod=755 apps/api/docker-entrypoint.sh /entrypoint.sh
 COPY apps/api/skill-packs ./apps/api/skill-packs
 # Source last: the only layer that changes on a code-only deploy.
 COPY apps/api/src ./apps/api/src
+# What the console's About dialog shows. Last, so a new commit rebuilds no other layer.
+COPY version.txt ./
+ARG GIT_SHA=
+ENV GIT_SHA=$GIT_SHA
 
 USER mcpe
 EXPOSE 3001

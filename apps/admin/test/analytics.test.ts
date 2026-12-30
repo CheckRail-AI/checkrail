@@ -5,6 +5,7 @@ import {
   CONSENT_DENIED,
   CONSENT_GRANTED,
   isSensitiveAuthUrl,
+  maskReplayAttribute,
   parseConsentCookie,
   sanitizePostHogProperties,
   sanitizeTrackingUrl,
@@ -86,6 +87,17 @@ describe('admin analytics helpers', () => {
     assert.equal(isSensitiveAuthUrl('https://app.checkrail.ai/settings/org?utm_source=docs'), false)
   })
 
+  it('maskReplayAttribute hides labels and link targets but keeps layout attributes', () => {
+    for (const name of ['aria-label', 'title', 'placeholder', 'alt', 'value', 'id', 'data-anything-new']) {
+      assert.equal(maskReplayAttribute(name, 'jo@acme.com laptop', { tagName: 'BUTTON' }), '*')
+    }
+    assert.equal(maskReplayAttribute('href', '/connectors/acme-crm', { tagName: 'A' }), '*')
+    assert.equal(maskReplayAttribute('href', '/_next/app.css', { tagName: 'LINK' }), '/_next/app.css')
+    assert.equal(maskReplayAttribute('_cssText', '.btn { color: red; }', { tagName: 'LINK' }), '.btn { color: red; }')
+    assert.equal(maskReplayAttribute('class', 'btn btn-sm'), 'btn btn-sm')
+    assert.equal(maskReplayAttribute('viewBox', '0 0 24 24', { tagName: 'svg' }), '0 0 24 24')
+  })
+
   it('trackPageView stops Session Replay and skips $pageview on sensitive SPA routes, resuming only on non-sensitive routes when consented', async () => {
     // Load an isolated module instance so singleton state (bootedPostHog/stoppedReplay) never leaks to other tests.
     const modUrl = new URL('../src/lib/analytics.ts', import.meta.url)
@@ -94,9 +106,13 @@ describe('admin analytics helpers', () => {
     const origWindow = (globalThis as Record<string, unknown>).window
     const origDocument = (globalThis as Record<string, unknown>).document
     const calls: string[] = []
+    let replayConfig: Record<string, unknown> = {}
     const fakePosthog = {
       __SV: 1,
-      init: () => calls.push('init'),
+      init: (_token: string, config: Record<string, unknown>) => {
+        calls.push('init')
+        replayConfig = config.session_recording as Record<string, unknown>
+      },
       opt_in_capturing: () => calls.push('opt_in'),
       startSessionRecording: () => calls.push('start_replay'),
       stopSessionRecording: () => calls.push('stop_replay'),
@@ -121,6 +137,10 @@ describe('admin analytics helpers', () => {
       // 1. Initial non-sensitive route boots PostHog and captures $pageview.
       trackPageView('https://app.checkrail.ai/settings/org')
       assert.ok(calls.includes('init'))
+      // PostHog silently ignores unknown keys, so pin the exact set of names that do the masking.
+      assert.deepEqual(Object.keys(replayConfig).sort(), ['maskAllInputs', 'maskAttributeFn', 'maskTextSelector', 'recordCrossOriginIframes'])
+      assert.equal(replayConfig.maskAllInputs, true)
+      assert.equal(replayConfig.maskTextSelector, '*')
       assert.ok(calls.includes('capture:$pageview:https://app.checkrail.ai/settings/org'))
 
       // 2. SPA navigation into /link/github stops replay and skips $pageview.

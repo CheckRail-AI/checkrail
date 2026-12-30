@@ -30,6 +30,7 @@ RUN --mount=type=bind,source=scripts/third-party-notices.mjs,target=/tmp/notices
 # `deps` already is the whole install, not just /app/node_modules: npm nests a dependency
 # under apps/admin/node_modules whenever it cannot hoist it (better-auth today), and a
 # copy of the root tree alone silently drops it — "Can't resolve 'better-auth/react'".
+COPY version.txt ./
 COPY apps/admin ./apps/admin
 COPY packages/manifest-schema ./packages/manifest-schema
 COPY packages/mcp-governance ./packages/mcp-governance
@@ -65,6 +66,10 @@ COPY --from=builder /app/THIRD_PARTY_NOTICES.txt ./
 COPY --from=builder --exclude=node_modules /app/apps/admin/.next/standalone ./
 COPY --from=builder /app/apps/admin/.next/static ./apps/admin/.next/static
 RUN mkdir -p /app/apps/admin/.next/cache && chown -R nextjs:nodejs /app/apps/admin/.next/cache
+
+# What the About dialog shows next to the version. Last, so a new commit rebuilds no other layer.
+ARG GIT_SHA=
+ENV GIT_SHA=$GIT_SHA
 
 USER nextjs
 EXPOSE 3000

@@ -1,6 +1,6 @@
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
-import { evaluateToolPolicy, matchingRules, presetRules } from '@checkrail-ai/mcp-governance'
+import { evaluateToolPolicy, matchingRules, offByDefault, presetRules } from '@checkrail-ai/mcp-governance'
 import { memberTeamIds, toPolicyRule } from '@checkrail-ai/mcp-governance/policy-store'
 import { prisma } from '../db.js'
 import { env } from '../env.js'
@@ -101,7 +101,7 @@ toolPolicy.get('/v1/tool-policy/rules', async (c) => {
   const names = new Map(creators.map((m) => [m.id, m.user.name]))
   return c.json({
     rules: rows.map((r) => view({ ...r, createdByName: r.createdByMemberId ? names.get(r.createdByMemberId) : null })),
-    resolution: 'Most specific selector wins (tool name, then annotation, then every tool), then the most specific subject (a Team or AI tool, then everyone). Deny wins ties. No rule means allowed.',
+    resolution: 'Most specific selector wins (tool name, then annotation, then every tool), then the most specific subject (a Team or AI tool, then everyone). Deny wins ties. No rule means allowed, except Gmail’s sending tools: those need a rule that allows them by name.',
   })
 })
 
@@ -254,7 +254,8 @@ toolPolicy.post('/v1/tool-policy/check', async (c) => {
   if (input.agentClientEntryId && !(await subjectExists(organizationId, 'agent_client', input.agentClientEntryId))) {
     return c.json({ error: 'unknown_agent_client' }, 404)
   }
-  const [rows, entry, teamIds] = await Promise.all([
+  const [server, rows, entry, teamIds] = await Promise.all([
+    prisma.mcpServer.findFirst({ where: { organizationId, slug: input.mcpServerId }, select: { url: true } }),
     prisma.toolPolicyRule.findMany({ where: { organizationId, mcpServerId: input.mcpServerId } }),
     prisma.mcpToolCatalogEntry.findFirst({
       where: { organizationId, mcpServerId: input.mcpServerId, toolName: input.toolName, retiredAt: null },
@@ -264,6 +265,7 @@ toolPolicy.post('/v1/tool-policy/check', async (c) => {
   ])
   const tool = {
     name: input.toolName,
+    offByDefault: offByDefault(server?.url, input.toolName),
     annotations: { readOnlyHint: entry?.readOnlyHint ?? undefined, destructiveHint: entry?.destructiveHint ?? undefined },
   }
   const subject = { teamIds, agentClientIds: input.agentClientEntryId ? [input.agentClientEntryId] : [] }

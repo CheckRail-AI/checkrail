@@ -16,6 +16,7 @@ const { prisma, prismaBase } = await import('../src/db.js')
 const { auth } = await import('../src/auth.js')
 const { env } = await import('../src/env.js')
 const { linkedAccounts } = await import('../src/routes/linked-accounts.js')
+const { revocationEndsOthers } = await import('../src/lib/linked-accounts.js')
 
 /**
  * A provider per path prefix, advertising the token endpoint auth methods given:
@@ -119,6 +120,35 @@ describe('upstream OAuth app routes store the token endpoint auth method (HTTP +
     await prisma.auditLog.deleteMany({ where })
     await prismaBase.organization.delete({ where: { id: organizationId } })
     await prisma.user.deleteMany({ where: { id: userId } })
+  })
+
+  it('Google is told to revoke only when the last link in its Cloud project goes, or the Member leaves', async () => {
+    const google = 'https://oauth2.googleapis.com/revoke'
+    const link = async (mcpServerId: string, clientId: string, revocationEndpoint: string) => {
+      const app = await prisma.upstreamOAuthApp.create({
+        data: { organizationId, mcpServerId, clientId, issuer: 'https://accounts.google.com', authorizationEndpoint: 'https://a.example/a', tokenEndpoint: 'https://a.example/t', revocationEndpoint, scopes: [], source: 'admin' },
+      })
+      return prisma.linkedAccount.create({
+        data: { organizationId, memberId: `m-${run}`, appId: app.id, accessTokenCiphertext: new Uint8Array([1]) },
+        include: { app: true },
+      })
+    }
+    const gmail = await link('gmail', '111-a.apps.googleusercontent.com', google)
+    const calendar = await link('calendar', '111-b.apps.googleusercontent.com', google)
+    const otherProject = await link('drive', '1112-c.apps.googleusercontent.com', google)
+    const slack = await link('slack', '111-x', 'https://slack.com/revoke')
+    try {
+      assert.equal(await revocationEndsOthers(gmail, 'member_unlink'), true, 'Calendar is in the same project')
+      assert.equal(await revocationEndsOthers(gmail, 'member_deactivated'), false, 'a leaver loses everything')
+      assert.equal(await revocationEndsOthers(otherProject, 'member_unlink'), false)
+      assert.equal(await revocationEndsOthers(otherProject, 'relinked'), true, 'it would kill the tokens just issued')
+      assert.equal(await revocationEndsOthers(slack, 'relinked'), false, 'other providers revoke one token')
+      await prisma.linkedAccount.delete({ where: { id: calendar.id } })
+      assert.equal(await revocationEndsOthers(gmail, 'member_unlink'), false, 'the last one is revoked')
+    } finally {
+      await prisma.linkedAccount.deleteMany({ where: { organizationId } })
+      await prisma.upstreamOAuthApp.deleteMany({ where: { organizationId } })
+    }
   })
 
   it('DCR asks for client_secret_post where basic is not advertised, and stores it', async () => {

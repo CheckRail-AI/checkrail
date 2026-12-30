@@ -6,7 +6,8 @@
  * Resolution: a matching rule outranks another only when it is at least as specific
  * on both selector (name > annotation > `*`) and subject (Team or Agent Client > all Members)
  * and strictly more specific on at least one. Among incomparable or tied maximal rules,
- * `deny` wins. No matching rule means allow.
+ * `deny` wins. No matching rule means allow, except for a tool that is off by default: only a
+ * rule that allows it by name does.
  * ponytail: a ranked scan over the org's rules per tool, O(rules²). Orgs
  * have dozens of rules; ADR-0021 names OPA/Cedar as the upgrade path.
  */
@@ -32,6 +33,20 @@ export interface PolicyRule {
 export interface PolicyTool {
   name: string
   annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } | null
+  /** Denied until a rule allows it by name; see `offByDefault`. */
+  offByDefault?: boolean
+}
+
+const GMAIL = /^https:\/\/gmailmcp\.googleapis\.com\//
+const GMAIL_SEND = new Set(['send_message', 'reply', 'forward'])
+
+/**
+ * Tools an admin must allow by name: Gmail's sending ones. Google does not mark them destructive, so
+ * Block destructive would let them through. By URL, so every Gmail connector is covered whatever its id.
+ * ponytail: one vendor, in code; upgrade path is a catalog field once a second one needs it.
+ */
+export function offByDefault(serverUrl: string | null | undefined, toolName: string): boolean {
+  return GMAIL_SEND.has(toolName) && GMAIL.test(serverUrl ?? '')
 }
 
 /** Catalog-pinned hints captured for a tool, used to resist runtime annotation rug-pulls. */
@@ -54,7 +69,7 @@ export interface PolicySubject {
 
 export interface PolicyDecision {
   effect: PolicyEffect
-  /** The rule that decided it; null is the default allow. */
+  /** The rule that decided it; null is the default: allow, or deny for a tool that is off by default. */
   rule: PolicyRule | null
 }
 
@@ -200,7 +215,7 @@ export function evaluateToolPolicy(
   subject: PolicySubject,
 ): PolicyDecision {
   const matched = rules.filter((rule) => rule.mcpServerId === mcpServerId && selectorMatches(rule, tool) && subjectMatches(rule, subject))
-  if (matched.length === 0) return { effect: 'allow', rule: null }
+  if (matched.length === 0) return { effect: tool.offByDefault ? 'deny' : 'allow', rule: null }
   const maximal = matched.filter((rule) => !matched.some((other) => outranks(other, rule)))
   let best = maximal[0]!
   let bestScore = SELECTOR_RANK[best.selectorKind] * 10 + SUBJECT_RANK[best.subjectKind]
@@ -212,6 +227,7 @@ export function evaluateToolPolicy(
       bestScore = score
     }
   }
+  if (tool.offByDefault && best.effect === 'allow' && best.selectorKind !== 'name') return { effect: 'deny', rule: null }
   return { effect: best.effect, rule: best }
 }
 
@@ -302,7 +318,7 @@ export function policySummary(
   tools: readonly PolicyTool[] | null,
 ): string {
   const applicable = rules.filter((r) => r.mcpServerId === mcpServerId && subjectMatches(r, subject))
-  if (applicable.length === 0) return 'All tools allowed'
+  if (applicable.length === 0 && !tools?.some((t) => t.offByDefault)) return 'All tools allowed'
   if (!tools || tools.length === 0) {
     const preset = presetOf(applicable, mcpServerId)
     if (preset === 'read_only') return 'Read only'

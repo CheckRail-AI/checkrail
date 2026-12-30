@@ -8,7 +8,8 @@ import { useEffect, useState } from 'react'
  *
  * Self-hosted installs leave POSTHOG_KEY unset -> zero scripts, zero banner.
  * Inside app.checkrail.ai, PostHog Session Replay runs with strict masking
- * (maskAllInputs + maskAllText) so customer data, emails, and secrets are never recorded.
+ * (maskAllInputs + maskTextSelector '*' + maskReplayAttribute) so on-screen text, form inputs, and
+ * labels are never recorded. Page paths still are: they can hold internal IDs and connector slugs.
  */
 
 export const CONSENT_COOKIE = 'checkrail_consent'
@@ -200,6 +201,27 @@ function clearTrackingCookies(): void {
   }
 }
 
+// Attributes a replay needs to look right. None of them hold customer data.
+const REPLAY_LAYOUT_ATTRIBUTES = new Set([
+  'class', 'style', 'type', 'role', 'rel', 'media', 'dir', 'hidden', 'disabled', 'colspan', 'rowspan', 'width', 'height',
+  'viewbox', 'd', 'x', 'y', 'x1', 'x2', 'y1', 'y2', 'cx', 'cy', 'r', 'rx', 'ry', 'points', 'transform', 'fill', 'stroke',
+  'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'data-state', 'data-side', 'data-orientation',
+  '_csstext', // the recorder's own copy of a stylesheet's rules
+])
+
+/**
+ * Masks every other element attribute in Session Replay. Labels, tooltips, placeholders and link
+ * targets (aria-label, title, placeholder, href…) hold names, emails, hostnames and connector slugs,
+ * and maskTextSelector does not cover attributes. An allowlist, so a new attribute is masked by default.
+ */
+export function maskReplayAttribute(name: string, value: string, element?: { tagName?: string } | null): string {
+  const attr = name.toLowerCase()
+  if (REPLAY_LAYOUT_ATTRIBUTES.has(attr)) return value
+  // Stylesheet URLs: without them the replay is unstyled.
+  if (attr === 'href' && element?.tagName?.toLowerCase() === 'link') return value
+  return '*'
+}
+
 let bootedPostHog = false
 let stoppedReplay = false
 let pendingIdentify: { userId: string; orgId?: string; orgPlan?: string } | null = null
@@ -261,7 +283,9 @@ function bootPostHog(posthogKey: string, posthogHost: string): void {
     sanitize_properties: sanitizePostHogProperties,
     session_recording: {
       maskAllInputs: true,
-      maskAllText: true,
+      // PostHog has no `maskAllText` option and ignores unknown keys; '*' is its way to mask every text node.
+      maskTextSelector: '*',
+      maskAttributeFn: maskReplayAttribute,
       recordCrossOriginIframes: false,
     },
   })

@@ -9,6 +9,7 @@ pub mod local_mcp_proxy;
 mod scanner;
 mod state;
 mod sync;
+mod update;
 #[cfg(test)]
 mod test_env;
 
@@ -623,6 +624,11 @@ async fn logout(app: AppHandle, state: State<'_, AppState>) -> Result<View, Stri
     Ok(view)
 }
 
+#[tauri::command]
+fn restart_to_update(app: AppHandle) -> Result<(), String> {
+    update::restart(&app)
+}
+
 /// Restore persisted enrollment (current.json + device.json) into memory.
 /// Returns true when the device is registered and the poll loop should start.
 fn load_persisted(agent: &mut state::Agent) -> bool {
@@ -826,6 +832,8 @@ pub fn run() {
             }
 
             let state = app.state::<AppState>();
+            let self_updating = update::setup(app.handle())?;
+            tauri::async_runtime::block_on(state.agent.lock()).self_updating = self_updating;
             let token_app = app.handle().clone();
             state.device_tunnel.set_token_source(std::sync::Arc::new(move || {
                 let app = token_app.clone();
@@ -890,7 +898,8 @@ pub fn run() {
             accept_consent,
             save_keychain_secret,
             sync_now,
-            logout
+            logout,
+            restart_to_update
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
@@ -910,6 +919,7 @@ pub fn run() {
                         .await;
                     state.engine.shutdown().await;
                 });
+                update::install_on_exit(app);
             }
         });
 }

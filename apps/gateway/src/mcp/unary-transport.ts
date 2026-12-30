@@ -1,4 +1,4 @@
-import type { JSONRPCMessage, Transport, TransportSendOptions } from '@modelcontextprotocol/server'
+import { PROTOCOL_VERSION_META_KEY, type JSONRPCMessage, type Transport, type TransportSendOptions } from '@modelcontextprotocol/server'
 import { fetch as undiciFetch, type Agent, type Response as UndiciResponse } from 'undici'
 import { createPinnedDispatcher } from '../upstream/pinned-fetch.js'
 import type { PinnedAddress } from '../upstream/ssrf.js'
@@ -63,6 +63,23 @@ export interface UnaryHttpTransportOptions {
   createDispatcher?: (hostname: string, pinned: PinnedAddress) => Agent
 }
 
+/** MCP 2026-07-28 repeats the version, method and tool name in headers; a 2025-era message has no envelope and gets none. */
+function modernHeaders(message: JSONRPCMessage): Record<string, string> {
+  if (!('method' in message)) return {}
+  const params = message.params as { name?: unknown; _meta?: Record<string, unknown> } | undefined
+  const version = params?._meta?.[PROTOCOL_VERSION_META_KEY]
+  if (typeof version !== 'string') return {}
+  return {
+    'mcp-protocol-version': version,
+    'mcp-method': message.method,
+    // Only a plain name: a tool name that needs encoding fails at the upstream instead of injecting a header.
+    ...(message.method === 'tools/call' && typeof params?.name === 'string' && /^[\x21-\x7e]+$/.test(params.name) ? { 'mcp-name': params.name } : {}),
+  }
+}
+
+/** Per-call headers the SDK adds (`Mcp-Param-*`). */
+const headersOf = (options?: TransportSendOptions): Record<string, string> => Object.fromEntries(new Headers(options?.headers ?? {}))
+
 /** ponytail: buffered unary JSON-RPC — upgrade path: framed tunnel streaming transport. */
 export class UnaryHttpTransport implements Transport {
   onclose?: () => void
@@ -73,11 +90,13 @@ export class UnaryHttpTransport implements Transport {
   private readonly maxResponseBytes: number
   private dispatcher?: Agent
   private closed = false
+  /** Given by a server that keeps sessions (Hugging Face), which then refuses every call without it. */
+  sessionId?: string
   private readonly inFlight = new Set<AbortController>()
 
   constructor(
     private readonly url: string,
-    private readonly headers: Record<string, string> = {},
+    private headers: Record<string, string> = {},
     pinnedAddress?: PinnedAddress,
     options: UnaryHttpTransportOptions = {},
   ) {
@@ -99,8 +118,62 @@ export class UnaryHttpTransport implements Transport {
     this.inFlight.clear()
     const dispatcher = this.dispatcher
     this.dispatcher = undefined
-    if (dispatcher) await dispatcher.destroy().catch(() => {})
+    // One session per request here, so give it back. In the background: the caller already has its answer.
+    if (this.sessionId) void this.endSession(dispatcher)
+    else if (dispatcher) await dispatcher.destroy().catch(() => {})
     this.onclose?.()
+  }
+
+  /**
+   * Deliver each event as it arrives and stop at the answer to `id`: a server may hold the stream open after it.
+   * False when the stream ended without that answer: none can follow, so the caller must not wait for one.
+   */
+  private async deliverEvents(res: UndiciResponse, id: unknown): Promise<boolean> {
+    if (!res.body) return false
+    const reader = res.body.getReader()
+    const decoder = new TextDecoder()
+    let total = 0
+    let text = ''
+    try {
+      while (true) {
+        const { done, value } = await reader.read()
+        total += value?.byteLength ?? 0
+        if (total > this.maxResponseBytes) throw new UpstreamResponseTooLargeError(this.maxResponseBytes)
+        text += done ? `${decoder.decode()}\n\n` : decoder.decode(value, { stream: true })
+        // Up to the last complete event; the rest waits for more. Only the new text can complete one.
+        const end = Math.max(text.lastIndexOf('\n\n'), text.lastIndexOf('\n\r\n'))
+        if (end >= 0) {
+          for (const data of sseData(text.slice(0, end))) {
+            const m = JSON.parse(data) as Record<string, unknown> | null
+            if (!m || typeof m !== 'object' || !('jsonrpc' in m)) continue
+            this.onmessage?.(m as unknown as JSONRPCMessage)
+            if (m.id === id && !('method' in m)) return true
+          }
+          text = text.slice(end)
+        }
+        if (done) return false
+      }
+    } finally {
+      await reader.cancel().catch(() => {})
+    }
+  }
+
+  /** A server may refuse this (405) or be gone: nothing depends on it. */
+  private async endSession(dispatcher?: Agent): Promise<void> {
+    try {
+      const res = await undiciFetch(this.url, {
+        method: 'DELETE',
+        headers: this.headers,
+        redirect: 'manual',
+        dispatcher,
+        signal: AbortSignal.timeout(5_000),
+      })
+      await res.body?.cancel()
+    } catch {
+      // Best effort.
+    } finally {
+      await dispatcher?.destroy().catch(() => {})
+    }
   }
 
   timeoutMsFor(message: JSONRPCMessage): number {
@@ -111,7 +184,7 @@ export class UnaryHttpTransport implements Transport {
       : DEFAULT_UPSTREAM_TIMEOUT_MS
   }
 
-  async send(message: JSONRPCMessage, _options?: TransportSendOptions): Promise<void> {
+  async send(message: JSONRPCMessage, options?: TransportSendOptions): Promise<void> {
     if (this.closed) throw new Error('transport closed')
     const isNotification = !('id' in message) || message.id === undefined
     const controller = new AbortController()
@@ -120,19 +193,29 @@ export class UnaryHttpTransport implements Transport {
     try {
       const res = await undiciFetch(this.url, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...this.headers },
+        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...modernHeaders(message), ...headersOf(options), ...this.headers },
         body: JSON.stringify(message),
         redirect: 'manual',
         dispatcher: this.dispatcher,
         signal,
       })
+      const sessionId = 'method' in message && message.method === 'initialize' && res.ok && res.headers.get('mcp-session-id')
+      if (sessionId) {
+        this.sessionId = sessionId
+        this.headers = { ...this.headers, 'mcp-session-id': sessionId }
+      }
       if (isNotification || res.status === 202) {
         await res.body?.cancel().catch(() => {})
         return
       }
-      const text = await readResponseTextCapped(res, this.maxResponseBytes)
       // Streamable HTTP servers (GitHub's among them) may answer with SSE: one JSON-RPC message per event.
-      const bodies = (res.headers.get('content-type') ?? '').includes('text/event-stream') ? sseData(text) : [text]
+      const sse = (res.headers.get('content-type') ?? '').includes('text/event-stream')
+      if (sse && res.ok) {
+        if (!(await this.deliverEvents(res, message.id))) throw new UpstreamHttpError(res.status)
+        return
+      }
+      const text = await readResponseTextCapped(res, this.maxResponseBytes)
+      const bodies = sse ? sseData(text) : [text]
       let parsed: unknown[]
       try {
         parsed = bodies.filter(Boolean).map((body) => JSON.parse(body) as unknown)
@@ -152,11 +235,7 @@ export class UnaryHttpTransport implements Transport {
   }
 }
 
-/**
- * The `data` of each event in a fully buffered SSE body.
- * ponytail: waits for the stream to end, so an upstream that holds it open
- * times out; upgrade path: deliver events as they arrive.
- */
+/** The `data` of each complete event in SSE text. */
 export function sseData(text: string): string[] {
   return text
     .split(/\r?\n\r?\n/)

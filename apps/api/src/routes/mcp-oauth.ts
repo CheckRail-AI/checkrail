@@ -7,7 +7,7 @@ import {
   env,
   REFRESH_TOKEN_TTL_DAYS,
 } from "../env.js";
-import { policySummary } from "@checkrail-ai/mcp-governance";
+import { offByDefault, policySummary } from "@checkrail-ai/mcp-governance";
 import { loadToolPolicy } from "@checkrail-ai/mcp-governance/policy-store";
 import {
   agentClientLabel,
@@ -369,7 +369,7 @@ async function orgConsentDetails(
   const connectors = servers.map((server) => {
     const tools = catalog
       .filter((t) => t.mcpServerId === server.id)
-      .map((t) => ({ name: t.toolName, annotations: { readOnlyHint: t.readOnlyHint ?? undefined, destructiveHint: t.destructiveHint ?? undefined } }));
+      .map((t) => ({ name: t.toolName, offByDefault: offByDefault(server.url, t.toolName), annotations: { readOnlyHint: t.readOnlyHint ?? undefined, destructiveHint: t.destructiveHint ?? undefined } }));
     // Tools past the Org endpoint's cap are dropped in server order; the catalog says how many each adds,
     // so a connector is named when some or all of its tools fall past the cap.
     if (tools.length > 0 ? listed + tools.length > ORG_TOOL_CAP : listed >= ORG_TOOL_CAP) leftOut.push(server.displayName ?? server.id);

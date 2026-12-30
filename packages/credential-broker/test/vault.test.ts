@@ -60,6 +60,16 @@ test('the authorization URL carries PKCE S256, state, scopes and the RFC 8707 re
   assert.equal(url.searchParams.get('state'), 's')
 })
 
+test('Google is asked for offline access, so the link outlives its first access token; others are not', () => {
+  const input = { clientId: 'c', redirectUri: 'https://api.example.com/cb', state: 's', codeChallenge: 'x', scopes: ['a'], resource: 'https://gmailmcp.googleapis.com/mcp/v1self' }
+  const google = new URL(authorizationUrl({ authorizationEndpoint: 'https://accounts.google.com/o/oauth2/v2/auth' }, input)).searchParams
+  assert.equal(google.get('access_type'), 'offline')
+  assert.equal(google.get('prompt'), 'consent')
+  const other = new URL(authorizationUrl({ authorizationEndpoint: 'https://github.com/login/oauth/authorize' }, input)).searchParams
+  assert.equal(other.has('access_type'), false)
+  assert.equal(other.has('prompt'), false)
+})
+
 test('org-shared Connector AADs and client_credentials token exchange', async () => {
   assert.equal(connectorHeadersAad({ organizationId: 'o', mcpServerId: 'brave' }), 'connector-headers:o:brave')
   assert.equal(orgTokenAad({ organizationId: 'o', id: 'app-1' }), 'org-token:o:app-1:access')
