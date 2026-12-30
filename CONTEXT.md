@@ -13,7 +13,7 @@ Vendor staff who provision **Organizations**, assign deployment mode and commerc
 _Avoid_: Super admin (ambiguous with org owner), Root user
 
 **OrganizationCommercial**:
-Commercial envelope on an **Organization**: lifecycle status (`trial`, `active`, `grace`, `suspended`, `churned`), deployment mode (`cloud`, `self_hosted`), plan tier, seat limit, Stripe IDs. One row per org. Plan tiers are seat bands with one flat price each: `free` up to 5, `starter` 25, `team` 75, `business` 200, `enterprise` by contract; `trial` is 30 days at 200 and lapses to `free`.
+Commercial envelope on an **Organization**: lifecycle status (`trial`, `active`, `grace`, `suspended`, `churned`), deployment mode (`cloud`, `self_hosted`), plan tier, seat limit, Stripe IDs. One row per org. Plan tiers are seat bands with one flat price each: `free` up to 5, `starter` 25, `team` 75, `business` 200, `enterprise` by contract; `trial` is 7 days at 200 and lapses to `free`.
 _Avoid_: Subscription (Stripe object — use for payment provider detail only), Account (billing)
 
 **User**:

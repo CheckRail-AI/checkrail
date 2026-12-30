@@ -189,10 +189,10 @@ describe('planChange (operator picks a plan)', () => {
     })
   })
 
-  it('starts a 30-day trial', () => {
+  it('starts a 7-day trial', () => {
     const patch = planChange(commercial({ status: 'active', planTier: 'free' }), 'trial', now)
     assert.equal(patch.status, 'trial')
-    assert.equal(patch.trialEndsAt?.toISOString(), '2026-12-27T00:00:00.000Z')
+    assert.equal(patch.trialEndsAt?.toISOString(), '2026-12-04T00:00:00.000Z')
   })
 
   it('changes nothing for the same plan', () => {
