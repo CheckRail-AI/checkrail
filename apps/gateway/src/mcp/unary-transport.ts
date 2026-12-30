@@ -1,4 +1,4 @@
-import type { JSONRPCMessage, Transport, TransportSendOptions } from '@modelcontextprotocol/server'
+import { PROTOCOL_VERSION_META_KEY, type JSONRPCMessage, type Transport, type TransportSendOptions } from '@modelcontextprotocol/server'
 import { fetch as undiciFetch, type Agent, type Response as UndiciResponse } from 'undici'
 import { createPinnedDispatcher } from '../upstream/pinned-fetch.js'
 import type { PinnedAddress } from '../upstream/ssrf.js'
@@ -63,6 +63,23 @@ export interface UnaryHttpTransportOptions {
   createDispatcher?: (hostname: string, pinned: PinnedAddress) => Agent
 }
 
+/** MCP 2026-07-28 repeats the version, method and tool name in headers; a 2025-era message has no envelope and gets none. */
+function modernHeaders(message: JSONRPCMessage): Record<string, string> {
+  if (!('method' in message)) return {}
+  const params = message.params as { name?: unknown; _meta?: Record<string, unknown> } | undefined
+  const version = params?._meta?.[PROTOCOL_VERSION_META_KEY]
+  if (typeof version !== 'string') return {}
+  return {
+    'mcp-protocol-version': version,
+    'mcp-method': message.method,
+    // Only a plain name: a tool name that needs encoding fails at the upstream instead of injecting a header.
+    ...(message.method === 'tools/call' && typeof params?.name === 'string' && /^[\x21-\x7e]+$/.test(params.name) ? { 'mcp-name': params.name } : {}),
+  }
+}
+
+/** Per-call headers the SDK adds (`Mcp-Param-*`). */
+const headersOf = (options?: TransportSendOptions): Record<string, string> => Object.fromEntries(new Headers(options?.headers ?? {}))
+
 /** ponytail: buffered unary JSON-RPC — upgrade path: framed tunnel streaming transport. */
 export class UnaryHttpTransport implements Transport {
   onclose?: () => void
@@ -111,7 +128,7 @@ export class UnaryHttpTransport implements Transport {
       : DEFAULT_UPSTREAM_TIMEOUT_MS
   }
 
-  async send(message: JSONRPCMessage, _options?: TransportSendOptions): Promise<void> {
+  async send(message: JSONRPCMessage, options?: TransportSendOptions): Promise<void> {
     if (this.closed) throw new Error('transport closed')
     const isNotification = !('id' in message) || message.id === undefined
     const controller = new AbortController()
@@ -120,7 +137,7 @@ export class UnaryHttpTransport implements Transport {
     try {
       const res = await undiciFetch(this.url, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...this.headers },
+        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...modernHeaders(message), ...headersOf(options), ...this.headers },
         body: JSON.stringify(message),
         redirect: 'manual',
         dispatcher: this.dispatcher,

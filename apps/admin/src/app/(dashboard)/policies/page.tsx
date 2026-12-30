@@ -169,7 +169,7 @@ export default function PoliciesPage() {
         {[
           ['The most specific rule wins.', 'A tool name beats an annotation, which beats all tools. A Team or AI tool beats all members.'],
           ['Deny wins a tie.', 'Two rules equally specific and in conflict: the call is denied.'],
-          ['No rule means allowed.', 'Presets add deny rules so new connectors start safe.'],
+          ['No rule means allowed.', 'Presets add deny rules so new connectors start safe. Sending from Gmail is the exception: it needs a rule that allows the tool by name.'],
         ].map(([title, body], i) => (
           <div key={title} className="card flex items-start gap-3 px-4 py-3.5">
             <span className="mono text-[13px] text-allowed">{i + 1}</span>
@@ -358,7 +358,9 @@ export default function PoliciesPage() {
             <span className="flex-[1_1_320px]">
               {winner
                 ? `${result.effect === 'allow' ? 'Allowed' : 'Denied'} by rule #${number.get(winner.id)}: ${describe(winner).selector} for ${subjectText(winner).toLowerCase()}. `
-                : 'No rule matches, so it is allowed. '}
+                : result.effect === 'deny'
+                  ? 'This tool is off until a rule allows it by name. '
+                  : 'No rule matches, so it is allowed. '}
               {result.effect === 'allow' ? `${whoName} sees it in ${aiLabel}.` : `${whoName} won’t see it in ${aiLabel}.`}
               {result.tool.inCatalog ? '' : ' This tool is not in the captured catalog, so only name and all-tools rules can match it.'}
             </span>

@@ -31,8 +31,9 @@ export interface AgentClientRef {
 
 const EVERYONE: PolicySubject = { teamIds: [], agentClientIds: [] }
 
-const asTool = (t: CatalogTool) => ({
+export const asTool = (t: CatalogTool) => ({
   name: t.name,
+  offByDefault: t.offByDefault,
   annotations: { readOnlyHint: t.readOnlyHint ?? undefined, destructiveHint: t.destructiveHint ?? undefined },
 })
 
@@ -130,6 +131,17 @@ function UnannotatedNote({ tools, connector, allowed }: { tools: CatalogTool[]; 
         .
       </span>
     </div>
+  )
+}
+
+function OffByDefaultNote({ tools }: { tools: CatalogTool[] }) {
+  const off = tools.filter((t) => t.offByDefault)
+  if (off.length === 0) return null
+  return (
+    <p className="m-0 text-[13px] text-muted-foreground">
+      Sending is off until you allow it, whichever preset you pick:{' '}
+      <span className="mono">{off.map((t) => t.name).join(', ')}</span>.
+    </p>
   )
 }
 
@@ -265,6 +277,7 @@ export function PresetPicker({ slug, name, tools, hosted = false }: { slug: stri
           {ticks.length} tool{ticks.length === 1 ? '' : 's'} set by hand. Picking a preset resets {ticks.length === 1 ? 'it' : 'them'}.
         </p>
       ) : null}
+      <OffByDefaultNote tools={tools} />
       {current !== 'read_only' ? <UnannotatedNote tools={tools} connector={name} allowed /> : null}
       {tools.length ? (
         <div className="flex flex-col gap-3">
@@ -451,6 +464,7 @@ export function ToolPolicyTable({
           ) : null}
         </div>
       </div>
+      <OffByDefaultNote tools={tools} />
       {presets ? (
         <div className="card flex flex-col gap-4 p-5">
           <div className="flex flex-col gap-1">
