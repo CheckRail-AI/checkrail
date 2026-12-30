@@ -271,6 +271,112 @@ const PROVIDERS: {
       },
     ],
   },
+  // The next entries were checked against vendor docs Dec 2026; no sign-in was tried.
+  {
+    match: /datadoghq\.(com|eu)/i,
+    name: 'Datadog',
+    selfRegister: true,
+    afterRegister: ({ callbackUrl }) => [
+      { text: 'In Datadog, open Organization Settings › MCP OAuth Redirect URLs, paste this URL, and click Add URL. Sign-in fails until it is there:', copy: callbackUrl },
+      { text: 'Members need the MCP Read permission, and MCP Write for tools that change things. The Datadog Standard Role has both; add them to custom roles.' },
+    ],
+    lockDown: [
+      {
+        title: 'Only CheckRail’s redirect URL allowed',
+        how: 'Datadog › Organization Settings › MCP OAuth Redirect URLs: remove URLs for other AI tools you don’t want reaching Datadog directly.',
+      },
+    ],
+  },
+  {
+    match: /bigquery\.googleapis\.com/i,
+    name: 'BigQuery',
+    selfRegister: false,
+    connect: ({ callbackUrl, scopes }) => [
+      { text: 'In Google Cloud console, in a project your organization owns, enable the BigQuery API.' },
+      { text: 'Open IAM and give the people who will use it these roles: MCP Tool User, BigQuery Job User and BigQuery Data Viewer.' },
+      { text: 'Open Google Auth Platform › Branding and set up the consent screen. Under Audience choose Internal, so only your Workspace accounts can sign in.' },
+      { text: 'Open Data Access › Add or remove scopes › Manually add scopes, and add:', copy: scopes.join(' ') || 'https://www.googleapis.com/auth/bigquery' },
+      { text: 'Open Clients › Create client, choose Web application, and add this under Authorized redirect URIs:', copy: callbackUrl },
+      { text: 'Copy the Client ID and Client secret into the fields below, and click Save OAuth app.' },
+    ],
+    lockDown: [
+      {
+        title: 'Consent screen audience is Internal',
+        how: 'Google Auth Platform › Audience: Internal, so accounts outside your Workspace cannot use the CheckRail client.',
+      },
+      {
+        title: 'MCP Tool User role limited to the people who need it',
+        how: 'Google Cloud console › IAM: grant MCP Tool User only to those members. Without it, no MCP tool call succeeds.',
+      },
+    ],
+  },
+  {
+    match: /mcp\.(eu\.)?pagerduty\.com/i,
+    name: 'PagerDuty',
+    selfRegister: false,
+    connect: ({ callbackUrl }) => [
+      { text: 'In PagerDuty, open Integrations › Developer Tools › App Registration › New App. Name it “CheckRail”.' },
+      { text: 'Open the app, add OAuth under Functionality, and choose Classic User OAuth with write access. For read-only tools, choose read access and set this connector’s scope to read.' },
+      { text: 'Add this as the redirect URL, and save:', copy: callbackUrl },
+      { text: 'Copy the Client ID and Client Secret into the fields below, and click Save OAuth app.' },
+    ],
+    lockDown: [
+      {
+        title: 'Other PagerDuty MCP apps removed',
+        how: 'PagerDuty: remove installed apps for other AI tools, such as VS Code and Claude Code, that you don’t want reaching PagerDuty directly.',
+      },
+    ],
+  },
+  {
+    match: /api\.xero\.com\/mcp/i,
+    name: 'Xero',
+    selfRegister: false,
+    connect: ({ callbackUrl }) => [
+      { text: 'In the Xero Developer portal (developer.xero.com), create an app that uses OAuth 2.0 with PKCE. Custom Connection apps don’t work here. On Xero’s free plan the app reaches the demo organisation only.' },
+      { text: 'Add this as its redirect URI:', copy: callbackUrl },
+      { text: 'Copy the Client ID into the field below, leave Client secret empty (a PKCE app has none), and click Save OAuth app.' },
+    ],
+    lockDown: [
+      {
+        title: 'Other connected apps reviewed',
+        how: 'Xero › Settings › Connected apps: disconnect AI tools you don’t want reaching Xero directly.',
+      },
+    ],
+  },
+  {
+    match: /mcp\.frontapp\.com/i,
+    name: 'Front',
+    selfRegister: false,
+    connect: ({ callbackUrl }) => [
+      { text: 'In Front, open Settings › Company › Developer and create an app. Name it “CheckRail”.' },
+      { text: 'In its Features tab, click Add feature and select Front MCP. Add this as the redirect URL:', copy: callbackUrl },
+      { text: 'Under Resource permissions, choose the narrowest set members need (read, write, send), and save. After changing it later, members must connect again.' },
+      { text: 'Copy the Client ID and Client secret into the fields below, and click Save OAuth app.' },
+    ],
+    lockDown: [
+      {
+        title: 'Front app permissions reviewed',
+        how: 'Front › Settings › Company › Developer › CheckRail: keep only the resource permissions you want AI tools to have.',
+      },
+    ],
+  },
+  {
+    match: /mcp\.gong\.io/i,
+    name: 'Gong',
+    selfRegister: false,
+    connect: ({ callbackUrl }) => [
+      { text: 'In Gong, open Admin center › Settings › MCP (under Ecosystem) › MCP servers › New MCP server integration. Name it “CheckRail”.' },
+      { text: 'Paste this as the Redirect URI:', copy: callbackUrl },
+      { text: 'Set Registration type to Manual and Authorization context to Personal access, so each member sees only what they can see in Gong. Neither can be changed after you save.' },
+      { text: 'Click Save, copy the Client ID and Client Secret into the fields below, and click Save OAuth app.' },
+    ],
+    lockDown: [
+      {
+        title: 'No other Gong MCP integrations',
+        how: 'Gong › Admin center › Settings › MCP › MCP servers: remove integrations for other AI tools, above all any with Automatic registration.',
+      },
+    ],
+  },
 ]
 
 export function lockInFor(url: string, slug: string) {
