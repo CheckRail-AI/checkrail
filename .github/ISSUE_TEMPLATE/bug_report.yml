@@ -1,0 +1,81 @@
+name: Bug report
+description: Something in CheckRail does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This issue will be public.** Remove keys, tokens, emails and company names from everything you paste or attach.
+
+        If the bug exposes someone's data or credentials, or lets someone do what they should not, do not open an issue. [Report it privately](https://github.com/CheckRail-AI/checkrail/blob/main/SECURITY.md).
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Include the exact error message, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Start from a page or command. Say if it happens every time or only sometimes.
+      placeholder: |
+        1. Go to …
+        2. Click …
+        3. See …
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where does it happen?
+      multiple: true
+      options:
+        - Admin console
+        - Connecting an AI tool, or calling a tool through the gateway
+        - Desktop agent
+        - Self-hosted install or upgrade
+        - API
+        - Documentation
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: debug-info
+    attributes:
+      label: Debug info
+      description: |
+        In the admin console, open the account menu, then **About CheckRail**, then **Copy debug info**. Paste it here. The organization ID may contain your company's name: remove that line if you do not want it public.
+
+        If you cannot open the console, write the version you run and whether it is CheckRail Cloud or self-hosted.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Other versions involved
+      description: Fill in what applies.
+      value: |
+        - Operating system and version:
+        - Desktop agent version (at the bottom of its window):
+        - AI tool and version (Claude, Cursor, …):
+        - MCP server or connector:
+        - Last version where this worked:
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        Only the lines from around the time of the problem, with the time and time zone.
+
+        - **Desktop agent:** Settings → **Open logs folder**
+        - **Self-hosted:** `docker compose logs --since 10m api gateway admin`
+        - **Admin console:** errors in the browser's developer console
+      render: text
+  - type: textarea
+    id: media
+    attributes:
+      label: Screenshots or video
+      description: Drag files here. Hide names, emails and keys first.

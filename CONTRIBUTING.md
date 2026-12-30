@@ -4,7 +4,7 @@ Thank you for checking out CheckRail.
 
 ## Ways to Contribute Today
 
-- **Bug reports & security feedback:** Open a GitHub issue with reproduction steps, environment details (cloud vs. self-hosted, OS, Client Target), and expected vs. actual behavior. For security issues, follow [SECURITY.md](./SECURITY.md) instead of filing a public issue.
+- **Bug reports & security feedback:** Open an issue with the [bug report form](https://github.com/CheckRail-AI/checkrail/issues/new?template=bug_report.yml). It asks for steps to reproduce, versions and logs; **About CheckRail → Copy debug info** in the admin console gives you most of it. For security issues, follow [SECURITY.md](./SECURITY.md) instead of filing a public issue.
 - **Self-hosting & adapter feedback:** Tell us if a Client Target adapter, Docker Compose step, or documentation page is unclear or out of date.
 - **Feature requests & discussions:** Open an issue describing the problem and use case before proposing a large design change.
 
@@ -39,6 +39,7 @@ See [TEST.md](./TEST.md) for test suites, seed credentials, and sandbox isolatio
 ## Pull Request Conventions
 
 - **PR titles** must follow [Conventional Commits](https://www.conventionalcommits.org/): `<type>(<scope>): <short description>` (for example, `fix(gateway): reject empty upstream response`).
+- **Description:** fill in every section of the template: screenshots or a video for visible changes, steps to test, and the impact on users and policies.
 - **Tests & typecheck:** run `npm run typecheck` and `npm test` (plus relevant workspace tests) before opening a PR.
 - **Database migrations:** all Prisma migrations must be **expand-only** (never drop or rename columns, or add `NOT NULL` without a default, in a release that still serves previous code).
 - **Secrets:** never commit real credentials, `.env` files, or real user configs; use redacted fixtures under `fixtures/`.
