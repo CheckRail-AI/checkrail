@@ -321,3 +321,35 @@ test('UnaryHttpTransport: a server that keeps sessions (Hugging Face) gets its s
     server.close()
   }
 })
+
+test('UnaryHttpTransport: an SSE answer is delivered at once when the server holds the stream open after it', { timeout: 5_000 }, async () => {
+  const http = await import('node:http')
+  const { UnaryHttpTransport } = await import('../src/mcp/unary-transport.js')
+  let dropped: () => void
+  const drop = new Promise<void>((resolve) => (dropped = resolve))
+  const answer = Buffer.from('data: {"jsonrpc":"2.0","id":7,"result":{"tools":[{"name":"é"}]}}\r\n\r\n')
+  const cut = answer.indexOf(Buffer.from('é')) + 1
+  const server = http.createServer((req, res) => {
+    res.on('close', () => dropped())
+    res.writeHead(200, { 'content-type': 'text/event-stream' })
+    res.write(': keepalive\n\ndata: {"jsonrpc":"2.0","method":"notifications/progress","params":{}}\n\n')
+    // Split inside a character and an event; never ended.
+    setTimeout(() => res.write(answer.subarray(0, cut)), 20)
+    setTimeout(() => res.write(answer.subarray(cut)), 40)
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  try {
+    const transport = new UnaryHttpTransport(`http://127.0.0.1:${(server.address() as { port: number }).port}/mcp`)
+    const received: unknown[] = []
+    transport.onmessage = (m) => received.push(m)
+    await transport.send({ jsonrpc: '2.0', id: 7, method: 'tools/list' })
+    assert.deepEqual(received, [
+      { jsonrpc: '2.0', method: 'notifications/progress', params: {} },
+      { jsonrpc: '2.0', id: 7, result: { tools: [{ name: 'é' }] } },
+    ])
+    await drop
+  } finally {
+    server.closeAllConnections()
+    server.close()
+  }
+})
