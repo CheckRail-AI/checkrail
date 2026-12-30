@@ -495,7 +495,7 @@ export const CONNECTORS: readonly CatalogConnector[] = [
     url: 'https://api.elevenlabs.io/v1/mcp', transport: 'http', signIn: 'dcr',
     scopes:
       'convai_read convai_write text_to_speech speech_history_read flows image_video_generation voice_generation ads_read ads_write user_read pronunciation_dictionaries_read pronunciation_dictionaries_write webhooks_write',
-    status: 'ga',
+    status: 'preview',
     docsUrl: 'https://elevenlabs.io/mcp', verifiedAt: '2026-12-10', alsoIn: ['Marketing & email'],
   },
   {
@@ -503,7 +503,7 @@ export const CONNECTORS: readonly CatalogConnector[] = [
     slug: 'gitlab', name: 'GitLab', publisher: 'GitLab', category: 'Engineering',
     description: 'Projects, issues, merge requests and pipelines',
     url: 'https://gitlab.com/api/v4/mcp', transport: 'http', signIn: 'dcr',
-    scopes: 'mcp', status: 'ga',
+    scopes: 'mcp', status: 'preview',
     docsUrl: 'https://docs.gitlab.com/user/model_context_protocol/mcp_server/', verifiedAt: '2026-12-29', alsoIn: ['Project management'],
   },
   {
@@ -511,14 +511,14 @@ export const CONNECTORS: readonly CatalogConnector[] = [
     slug: 'datadog', name: 'Datadog', publisher: 'Datadog', category: 'Engineering',
     description: 'Logs, metrics, traces, monitors and incidents (US1)',
     url: 'https://mcp.datadoghq.com/v1/mcp', transport: 'http', signIn: 'dcr',
-    scopes: '', status: 'ga',
+    scopes: '', status: 'preview',
     docsUrl: 'https://docs.datadoghq.com/mcp_server/setup/', verifiedAt: '2026-12-29',
   },
   {
     slug: 'datadog-eu', name: 'Datadog (EU)', publisher: 'Datadog', category: 'Engineering',
     description: 'Logs, metrics, traces, monitors and incidents (EU1)',
     url: 'https://mcp.datadoghq.eu/v1/mcp', transport: 'http', signIn: 'dcr',
-    scopes: '', status: 'ga',
+    scopes: '', status: 'preview',
     docsUrl: 'https://docs.datadoghq.com/mcp_server/setup/', verifiedAt: '2026-12-29',
   },
   {
@@ -526,7 +526,7 @@ export const CONNECTORS: readonly CatalogConnector[] = [
     slug: 'bigquery', name: 'BigQuery', publisher: 'Google', category: 'Data',
     description: 'Explore datasets and run SQL queries',
     url: 'https://bigquery.googleapis.com/mcp', transport: 'http', signIn: 'org_app',
-    scopes: 'https://www.googleapis.com/auth/bigquery', status: 'ga',
+    scopes: 'https://www.googleapis.com/auth/bigquery', status: 'preview',
     docsUrl: 'https://docs.cloud.google.com/bigquery/docs/use-bigquery-mcp', verifiedAt: '2026-12-29',
   },
   {
@@ -534,21 +534,21 @@ export const CONNECTORS: readonly CatalogConnector[] = [
     slug: 'mixpanel', name: 'Mixpanel', publisher: 'Mixpanel', category: 'Data',
     description: 'Product analytics, funnels and retention',
     url: 'https://mcp.mixpanel.com/mcp', transport: 'http', signIn: 'dcr',
-    scopes: 'projects analysis events insights segmentation retention data:read funnels flows data_definitions agent_flows alerts annotations bookmarks business_context cohorts context custom_alerts custom_events custom_properties dashboard_reports experiments feature_flags metrics user_details', status: 'ga',
+    scopes: 'projects analysis events insights segmentation retention data:read funnels flows data_definitions agent_flows alerts annotations bookmarks business_context cohorts context custom_alerts custom_events custom_properties dashboard_reports experiments feature_flags metrics user_details', status: 'preview',
     docsUrl: 'https://docs.mixpanel.com/docs/mcp', verifiedAt: '2026-12-29', alsoIn: ['Marketing & email'],
   },
   {
     slug: 'mixpanel-eu', name: 'Mixpanel (EU)', publisher: 'Mixpanel', category: 'Data',
     description: 'Product analytics for projects stored in the EU',
     url: 'https://mcp-eu.mixpanel.com/mcp', transport: 'http', signIn: 'dcr',
-    scopes: 'projects analysis events insights segmentation retention data:read funnels flows data_definitions agent_flows alerts annotations bookmarks business_context cohorts context custom_alerts custom_events custom_properties dashboard_reports experiments feature_flags metrics user_details', status: 'ga',
+    scopes: 'projects analysis events insights segmentation retention data:read funnels flows data_definitions agent_flows alerts annotations bookmarks business_context cohorts context custom_alerts custom_events custom_properties dashboard_reports experiments feature_flags metrics user_details', status: 'preview',
     docsUrl: 'https://docs.mixpanel.com/docs/mcp', verifiedAt: '2026-12-29', alsoIn: ['Marketing & email'],
   },
   {
     slug: 'mixpanel-in', name: 'Mixpanel (India)', publisher: 'Mixpanel', category: 'Data',
     description: 'Product analytics for projects stored in India',
     url: 'https://mcp-in.mixpanel.com/mcp', transport: 'http', signIn: 'dcr',
-    scopes: 'projects analysis events insights segmentation retention data:read funnels flows data_definitions agent_flows alerts annotations bookmarks business_context cohorts context custom_alerts custom_events custom_properties dashboard_reports experiments feature_flags metrics user_details', status: 'ga',
+    scopes: 'projects analysis events insights segmentation retention data:read funnels flows data_definitions agent_flows alerts annotations bookmarks business_context cohorts context custom_alerts custom_events custom_properties dashboard_reports experiments feature_flags metrics user_details', status: 'preview',
     docsUrl: 'https://docs.mixpanel.com/docs/mcp', verifiedAt: '2026-12-29', alsoIn: ['Marketing & email'],
   },
   {
@@ -556,14 +556,14 @@ export const CONNECTORS: readonly CatalogConnector[] = [
     slug: 'pagerduty', name: 'PagerDuty', publisher: 'PagerDuty', category: 'Engineering',
     description: 'Incidents, on-call schedules and services',
     url: 'https://mcp.pagerduty.com/mcp', transport: 'http', signIn: 'org_app',
-    scopes: 'write', status: 'ga',
+    scopes: 'write', status: 'preview',
     docsUrl: 'https://docs.pagerduty.com/ai-automation/advance/pagerduty-mcp-server', verifiedAt: '2026-12-29', alsoIn: ['Support'],
   },
   {
     slug: 'pagerduty-eu', name: 'PagerDuty (EU)', publisher: 'PagerDuty', category: 'Engineering',
     description: 'Incidents, on-call schedules and services (EU)',
     url: 'https://mcp.eu.pagerduty.com/mcp', transport: 'http', signIn: 'org_app',
-    scopes: 'write', status: 'ga',
+    scopes: 'write', status: 'preview',
     docsUrl: 'https://docs.pagerduty.com/ai-automation/advance/pagerduty-mcp-server', verifiedAt: '2026-12-29', alsoIn: ['Support'],
   },
   {
@@ -572,14 +572,14 @@ export const CONNECTORS: readonly CatalogConnector[] = [
     slug: 'xero', name: 'Xero', publisher: 'Xero', category: 'Finance',
     description: 'Invoices, contacts, bank transactions and reports',
     url: 'https://api.xero.com/mcp/v1', transport: 'http', signIn: 'org_app',
-    scopes: 'offline_access accounting.invoices.read accounting.payments.read accounting.banktransactions.read accounting.manualjournals.read accounting.contacts.read accounting.settings.read accounting.reports.aged.read accounting.reports.balancesheet.read accounting.reports.profitandloss.read accounting.reports.trialbalance.read', status: 'ga',
+    scopes: 'offline_access accounting.invoices.read accounting.payments.read accounting.banktransactions.read accounting.manualjournals.read accounting.contacts.read accounting.settings.read accounting.reports.aged.read accounting.reports.balancesheet.read accounting.reports.profitandloss.read accounting.reports.trialbalance.read', status: 'preview',
     docsUrl: 'https://developer.xero.com/documentation/guides/remote-mcp/overview/', verifiedAt: '2026-12-29',
   },
   {
     slug: 'calendly', name: 'Calendly', publisher: 'Calendly', category: 'Productivity',
     description: 'Event types, availability and bookings',
     url: 'https://mcp.calendly.com', transport: 'http', signIn: 'dcr',
-    scopes: 'mcp:scheduling:read mcp:scheduling:write', status: 'ga',
+    scopes: 'mcp:scheduling:read mcp:scheduling:write', status: 'preview',
     docsUrl: 'https://developer.calendly.com/calendly-mcp-server', verifiedAt: '2026-12-29', alsoIn: ['Sales & CRM'],
   },
   {
@@ -587,7 +587,7 @@ export const CONNECTORS: readonly CatalogConnector[] = [
     slug: 'front', name: 'Front', publisher: 'Front', category: 'Support',
     description: 'Shared inboxes, conversations and drafts',
     url: 'https://mcp.frontapp.com/mcp', transport: 'http', signIn: 'org_app',
-    scopes: 'feature:mcp', status: 'ga',
+    scopes: 'feature:mcp', status: 'preview',
     docsUrl: 'https://dev.frontapp.com/docs/mcp-server', verifiedAt: '2026-12-29',
   },
   {
@@ -595,7 +595,7 @@ export const CONNECTORS: readonly CatalogConnector[] = [
     slug: 'gong', name: 'Gong', publisher: 'Gong', category: 'Sales & CRM',
     description: 'Calls, accounts and deal insights',
     url: 'https://mcp.gong.io/mcp', transport: 'http', signIn: 'org_app',
-    scopes: '', status: 'ga',
+    scopes: '', status: 'preview',
     docsUrl: 'https://help.gong.io/docs/create-an-integration-to-connect-to-the-mcp-server', verifiedAt: '2026-12-29',
   },
   {
