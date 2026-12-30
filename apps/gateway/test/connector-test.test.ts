@@ -289,3 +289,95 @@ test('connector test route: valid calls are limited per org, so one org cannot u
     jwksServer.close()
   }
 })
+
+test('UnaryHttpTransport: a server that keeps sessions (Hugging Face) gets its session id back on every call, and at the end', async () => {
+  const http = await import('node:http')
+  const { UnaryHttpTransport } = await import('../src/mcp/unary-transport.js')
+  let ended: (id: unknown) => void
+  const end = new Promise<unknown>((resolve) => (ended = resolve))
+  const server = http.createServer(async (req, res) => {
+    const id = req.headers['mcp-session-id']
+    if (req.method === 'DELETE') {
+      res.writeHead(200).end()
+      return ended(id)
+    }
+    let raw = ''
+    for await (const chunk of req) raw += chunk
+    const first = (JSON.parse(raw) as { method: string }).method === 'initialize'
+    if (!first && id !== 's-1') return void res.writeHead(400, { 'content-type': 'application/json' }).end('{"jsonrpc":"2.0","id":2,"error":{"code":-32600,"message":"Session ID required"}}')
+    res.writeHead(200, { 'content-type': 'application/json', ...(first ? { 'mcp-session-id': 's-1' } : {}) }).end('{"jsonrpc":"2.0","id":2,"result":{}}')
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  try {
+    const transport = new UnaryHttpTransport(`http://127.0.0.1:${(server.address() as { port: number }).port}/mcp`)
+    const received: object[] = []
+    transport.onmessage = (m) => received.push(m)
+    await transport.send({ jsonrpc: '2.0', id: 1, method: 'initialize' })
+    await transport.send({ jsonrpc: '2.0', id: 2, method: 'tools/list' })
+    assert.ok(received.length === 2 && received.every((m) => 'result' in m), JSON.stringify(received))
+    await transport.close()
+    assert.equal(await end, 's-1')
+  } finally {
+    server.close()
+  }
+})
+
+test('UnaryHttpTransport: an SSE answer is delivered at once when the server holds the stream open after it', { timeout: 5_000 }, async () => {
+  const http = await import('node:http')
+  const { UnaryHttpTransport } = await import('../src/mcp/unary-transport.js')
+  let dropped: () => void
+  const drop = new Promise<void>((resolve) => (dropped = resolve))
+  const answer = Buffer.from('data: {"jsonrpc":"2.0","id":7,"result":{"tools":[{"name":"é"}]}}\r\n\r\n')
+  const cut = answer.indexOf(Buffer.from('é')) + 1
+  const server = http.createServer((req, res) => {
+    res.on('close', () => dropped())
+    res.writeHead(200, { 'content-type': 'text/event-stream' })
+    res.write(': keepalive\n\ndata: {"jsonrpc":"2.0","method":"notifications/progress","params":{}}\n\n')
+    // Split inside a character and an event; never ended.
+    setTimeout(() => res.write(answer.subarray(0, cut)), 20)
+    setTimeout(() => res.write(answer.subarray(cut)), 40)
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  try {
+    const transport = new UnaryHttpTransport(`http://127.0.0.1:${(server.address() as { port: number }).port}/mcp`)
+    const received: unknown[] = []
+    transport.onmessage = (m) => received.push(m)
+    await transport.send({ jsonrpc: '2.0', id: 7, method: 'tools/list' })
+    assert.deepEqual(received, [
+      { jsonrpc: '2.0', method: 'notifications/progress', params: {} },
+      { jsonrpc: '2.0', id: 7, result: { tools: [{ name: 'é' }] } },
+    ])
+    await drop
+  } finally {
+    server.closeAllConnections()
+    server.close()
+  }
+})
+
+test('UnaryHttpTransport: an SSE stream without a usable answer fails at once, not at the timeout', { timeout: 5_000 }, async (t) => {
+  const http = await import('node:http')
+  const { UnaryHttpTransport, UpstreamHttpError, UpstreamResponseTooLargeError } = await import('../src/mcp/unary-transport.js')
+  const progress = 'data: {"jsonrpc":"2.0","method":"notifications/progress","params":{}}\n\n'
+  const cases = [
+    { name: 'ends after a notification', body: progress, ends: true, error: UpstreamHttpError },
+    { name: 'sends malformed JSON', body: 'data:\n\ndata: {"jsonrpc":\n\n', ends: false, error: SyntaxError },
+    { name: 'passes the size cap', body: progress.repeat(20), ends: false, error: UpstreamResponseTooLargeError },
+  ]
+  for (const { name, body, ends, error } of cases) {
+    await t.test(name, async () => {
+      const server = http.createServer((_req, res) => {
+        res.writeHead(200, { 'content-type': 'text/event-stream' })
+        res.write(body)
+        if (ends) res.end()
+      })
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+      try {
+        const transport = new UnaryHttpTransport(`http://127.0.0.1:${(server.address() as { port: number }).port}/mcp`, {}, undefined, { maxResponseBytes: 1_000 })
+        await assert.rejects(transport.send({ jsonrpc: '2.0', id: 7, method: 'tools/list' }), error)
+      } finally {
+        server.closeAllConnections()
+        server.close()
+      }
+    })
+  }
+})

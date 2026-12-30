@@ -24,7 +24,7 @@ export function versionsDiffer(web: ServiceVersion, install: InstallVersions): b
 
 const line = (v: ServiceVersion) => `${v.version ?? 'unknown'}${v.commit ? ` (${v.commit})` : ''}`
 
-/** Plain text for a bug report. Nothing personal: no name, email or key. */
+/** Plain text for a bug report. No person's name, email or key; the organization ID often contains the company's name. */
 export function debugInfo(input: {
   web: ServiceVersion
   install: InstallVersions | null

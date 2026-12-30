@@ -1,7 +1,7 @@
 import { constants } from 'node:fs'
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { parseDocument } from 'yaml'
+import { isMap, parseDocument } from 'yaml'
 import { blobRoot } from './blob-store.js'
 
 /**
@@ -58,6 +58,7 @@ export async function readInstallConfig(): Promise<InstallConfig> {
 export async function saveUpdateCheck(enabled: boolean): Promise<void> {
   const config = await load()
   if (!config) throw new Error('config.yaml is not valid')
+  if (!isMap(config.doc.contents)) config.doc.contents = null // `null` and `~` also mean "no settings yet".
   if (config.doc.contents === null && !config.doc.commentBefore) config.doc.commentBefore = HEADER
   config.doc.set('updateCheck', enabled)
   await mkdir(blobRoot(), { recursive: true })
