@@ -14,6 +14,7 @@ import {
   effectiveToolAnnotations,
   evaluateToolPolicy,
   mergeEffectiveAnnotations,
+  offByDefault,
   POLICY_BLOCKED_TEXT,
   type AdvertisedTool,
   type PinnedToolAnnotations,
@@ -21,7 +22,7 @@ import {
   type PolicySubject,
 } from '@checkrail-ai/mcp-governance'
 import { z } from 'zod'
-import { listsPartially, withApprovals } from '../upstream/approvals.js'
+import { answersAlways, listsPartially, withApprovals, withoutAlways } from '../upstream/approvals.js'
 import type { UpstreamConfig } from '../upstream/resolve.js'
 import { assertSafeUpstreamUrl, isLoopbackHost, UpstreamUrlBlockedError } from '../upstream/ssrf.js'
 import { connectorHostHeaders } from '../upstream/connector-host.js'
@@ -65,11 +66,11 @@ export function lookupPinnedAnnotations(
   return byTool[toolName]
 }
 
-export function policyDenies(policy: ToolPolicyContext | undefined, mcpServerId: string, tool: AdvertisedTool): boolean {
+export function policyDenies(policy: ToolPolicyContext | undefined, mcpServerId: string, tool: AdvertisedTool, serverUrl?: string): boolean {
   if (!policy) return false
   const pinned = lookupPinnedAnnotations(policy.pinnedAnnotations, mcpServerId, tool.name)
   const annotations = effectiveToolAnnotations(tool.annotations, pinned)
-  return evaluateToolPolicy(policy.rules, mcpServerId, { name: tool.name, annotations }, policy.subject).effect === 'deny'
+  return evaluateToolPolicy(policy.rules, mcpServerId, { name: tool.name, annotations, offByDefault: offByDefault(serverUrl, tool.name) }, policy.subject).effect === 'deny'
 }
 
 /** Guard McpServer.registerTool against duplicate or colliding names so one bad upstream never crashes the request. */
@@ -240,7 +241,7 @@ export function createProxyFactory(ctx: ProxyFactoryContext): McpServerFactory {
     const cap = maxToolsPerUpstream()
     let allowed = 0
     for (const tool of unique) {
-      if (policyDenies(ctx.policy, ctx.upstream.id, tool)) {
+      if (policyDenies(ctx.policy, ctx.upstream.id, tool, ctx.upstream.url)) {
         if (ctx.policy!.calledTool === tool.name) registerBlockedTool(server, tool.name, ctx.upstream.id, tool.name, ctx, registered)
         continue
       }
@@ -261,7 +262,7 @@ export function createProxyFactory(ctx: ProxyFactoryContext): McpServerFactory {
     }
     if (allowed > cap) console.warn(`[gateway] upstream ${ctx.upstream.id} truncated from ${allowed} to ${cap} allowed tools`)
     const calledTool = ctx.policy?.calledTool
-    if (calledTool && duplicates.some((tool) => tool.name === calledTool && policyDenies(ctx.policy, ctx.upstream.id, tool))) {
+    if (calledTool && duplicates.some((tool) => tool.name === calledTool && policyDenies(ctx.policy, ctx.upstream.id, tool, ctx.upstream.url))) {
       registerBlockedTool(server, calledTool, ctx.upstream.id, calledTool, ctx, registered)
     }
 
@@ -287,6 +288,8 @@ export function inputSchemaFor(schema: unknown) {
 
 export const APPROVAL_UNSUPPORTED_TEXT =
   'Not done: this action needs the user to approve it in a prompt, and this AI app cannot show one. Do it in the service itself, or from an app that shows approval prompts.'
+
+export const APPROVAL_NOT_OFFERED_TEXT = 'Not done: "always allow" is not available through CheckRail. Ask again and approve this one action.'
 
 /** Forward one tools/call upstream and record its InvocationEvent (metadata only, ADR-0004). */
 export async function callAndRecord(
@@ -317,6 +320,11 @@ export async function callAndRecord(
     // On the retry after a prompt: the user's answer and the upstream's own state, both untouched.
     const inputResponses = ctx.ingress.canApprove ? call?.mcpReq.inputResponses : undefined
     const requestState = ctx.ingress.canApprove ? call?.mcpReq.requestState<string>() : undefined
+    // Never offered (withoutAlways), so an app that sends one made it up.
+    if (answersAlways(inputResponses)) {
+      record('error', 'approval_not_offered')
+      return { isError: true, content: [{ type: 'text' as const, text: APPROVAL_NOT_OFFERED_TEXT }] }
+    }
     const result = await client.callTool(
       {
         name: toolName,
@@ -327,7 +335,7 @@ export async function callAndRecord(
       { allowInputRequired: true },
     )
     // A prompt, not an outcome: the app shows it and calls again, and that call is the one recorded.
-    if (isInputRequiredResult(result)) return result
+    if (isInputRequiredResult(result)) return withoutAlways(result)
     const { status, errorClass } = eventStatusFromCallResult(result)
     record(status, errorClass)
     return result

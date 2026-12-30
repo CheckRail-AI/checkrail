@@ -37,6 +37,8 @@ Google asks the person to approve actions such as sending email, sharing a file,
 
 This needs an AI tool that shows MCP forms on protocol version 2026-07-28, such as Claude chat and interactive Claude Code sessions. In other tools, and in unattended runs, most of these actions are not listed, and the rest are refused with an explanation. **Test connection** lists every tool, so an admin can write rules for all of them.
 
+Sending from Gmail (`send_message`, `reply`, `forward`) is off until an admin allows each tool on the connector's Policy tab. "Always allow" is left out of Google's prompts, because Google may count it for every AI tool a person uses through CheckRail.
+
 ### SkillPacks in your AI tool
 
 When an admin turns on **Serve SkillPacks to connected AI tools** (Settings → General), the same connector also gives you the SkillPacks assigned to you ([ADR-0032](../adr/0032-skills-over-mcp-on-the-org-endpoint.md)). AI tools get them in one of two ways:

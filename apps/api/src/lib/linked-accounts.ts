@@ -209,6 +209,30 @@ export async function linkableOauthServers(organizationId: string, memberId: str
 type Reason = "member_deactivated" | "admin_revoke" | "member_unlink" | "unassigned" | "app_removed" | "relinked" | "connector_moved";
 
 /**
+ * Whether revoking this token at the provider would also end links the Member keeps. Google revokes
+ * every token of the user in the same Cloud project, not just the one sent, so it is told only when the
+ * Member's last link in that project goes. A re-link always keeps one: the tokens just issued.
+ * A client id starts with its project's number.
+ * https://developers.google.com/identity/protocols/oauth2/web-server#tokenrevoke
+ * ponytail: re-linking with another Google account leaves the old grant at Google, without its token.
+ */
+export async function revocationEndsOthers(account: { id: string; memberId: string; organizationId: string; app: { clientId: string; revocationEndpoint: string | null } }, reason: Reason) {
+  if (reason === "member_deactivated" || !account.app.revocationEndpoint) return false;
+  if (new URL(account.app.revocationEndpoint).hostname !== "oauth2.googleapis.com") return false;
+  if (reason === "relinked") return true;
+  const project = `${account.app.clientId.split("-")[0]}-`;
+  const others = await prisma.linkedAccount.count({
+    where: {
+      id: { not: account.id },
+      memberId: account.memberId,
+      organizationId: account.organizationId,
+      app: { revocationEndpoint: account.app.revocationEndpoint, clientId: { startsWith: project } },
+    },
+  });
+  return others > 0;
+}
+
+/**
  * Revoke at the provider (RFC 7009 when advertised, best effort) and delete
  * locally (always). Audited per account, never with a token value.
  */
@@ -226,7 +250,7 @@ export async function revokeLinkedAccounts(
       const [hint, blob] = account.refreshTokenCiphertext
         ? (["refresh_token", account.refreshTokenCiphertext] as const)
         : (["access_token", account.accessTokenCiphertext] as const);
-      if (blob) {
+      if (blob && !(await revocationEndsOthers(account, reason))) {
         const token = open(key, blob, tokenAad(account, hint === "refresh_token" ? "refresh" : "access")).toString("utf8");
         providerRevoked = await revokeToken(client, { token, hint }, safeFetch);
       }

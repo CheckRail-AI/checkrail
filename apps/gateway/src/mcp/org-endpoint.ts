@@ -379,6 +379,7 @@ export function createOrgEndpointFactory(ctx: OrgEndpointContext): McpServerFact
       blocked.push({ serverId, toolName })
     }
     const serversWithListTool = new Set<string>()
+    const urls = new Map(remote.map((s) => [s.upstream.id, s.upstream.url]))
     const allowed = connected
       .filter((c) => c.client)
       .map((c) => {
@@ -387,12 +388,12 @@ export function createOrgEndpointFactory(ctx: OrgEndpointContext): McpServerFact
         }
         for (const dup of c.duplicates) {
           if (dup.name === SERVER_LIST_TOOL) serversWithListTool.add(c.serverId)
-          if (policyDenies(ctx.policy, c.serverId, dup)) addBlocked(c.serverId, dup.name)
+          if (policyDenies(ctx.policy, c.serverId, dup, urls.get(c.serverId))) addBlocked(c.serverId, dup.name)
         }
         const kept: ListedTool[] = []
         for (const tool of c.tools) {
           if (tool.name === SERVER_LIST_TOOL) serversWithListTool.add(c.serverId)
-          if (policyDenies(ctx.policy, c.serverId, tool)) {
+          if (policyDenies(ctx.policy, c.serverId, tool, urls.get(c.serverId))) {
             addBlocked(c.serverId, tool.name)
             continue
           }

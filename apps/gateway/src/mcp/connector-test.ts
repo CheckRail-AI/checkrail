@@ -1,6 +1,6 @@
 import type { Client } from '@modelcontextprotocol/client'
 import { connectorServer } from '@checkrail-ai/manifest-schema'
-import type { AdvertisedTool } from '@checkrail-ai/mcp-governance'
+import { offByDefault, type AdvertisedTool } from '@checkrail-ai/mcp-governance'
 import { UpstreamUrlBlockedError } from '../upstream/ssrf.js'
 import { connectorDefinition, upstreamFromManifest, type UpstreamConfig } from '../upstream/resolve.js'
 import { withApprovals } from '../upstream/approvals.js'
@@ -22,6 +22,7 @@ export interface TestedTool {
   destructiveHint: boolean | null
   /** Neither hint: annotation presets do not cover it (ADR-0021 §3). */
   unannotated: boolean
+  offByDefault: boolean
 }
 
 export type ConnectorTestResult =
@@ -151,6 +152,7 @@ export async function testConnector(row: ConnectorRow, deps: ConnectorTestDeps):
         readOnlyHint,
         destructiveHint,
         unannotated: readOnlyHint === null && destructiveHint === null,
+        offByDefault: offByDefault(row.url, t.name),
       }
     }),
     overCap: cappedTools.length > ORG_TOOL_CAP,

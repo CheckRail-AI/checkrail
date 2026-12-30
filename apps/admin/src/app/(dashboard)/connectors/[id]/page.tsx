@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { evaluateToolPolicy, policySummary } from '@checkrail-ai/mcp-governance/policy'
 import { AccessEditor, reach } from '@/components/connectors/access-editor'
-import { ToolPolicyTable, type AgentClientRef, type ApiRule } from '@/components/connectors/policy-editor'
+import { asTool, ToolPolicyTable, type AgentClientRef, type ApiRule } from '@/components/connectors/policy-editor'
 import { ClientCredentialsSetup, HeadersSetup, LockDownPanel, SetupSteps, SignInReady, SignInSetup, afterRegisterSteps, lockDownItems, type Overview } from '@/components/connectors/sign-in-setup'
 import { ConnectorStatusBadge } from '@/components/connectors/status'
 import { TestPanel } from '@/components/connectors/test-panel'
@@ -264,8 +264,7 @@ export default function ConnectorDetailPage() {
   const accounts = overview?.linkedAccounts.filter((a) => a.serverId === slug) ?? []
   const access = connector.access ?? { allMembers: false, teamIds: [] }
   const reached = reach(access, teams, connector.members)
-  const evalTool = (t: CatalogTool) => ({ name: t.name, annotations: { readOnlyHint: t.readOnlyHint ?? undefined, destructiveHint: t.destructiveHint ?? undefined } })
-  const allowed = tools.filter((t) => evaluateToolPolicy(rules, slug, evalTool(t), { teamIds: [], agentClientIds: [] }).effect === 'allow').length
+  const allowed = tools.filter((t) => evaluateToolPolicy(rules, slug, asTool(t), { teamIds: [], agentClientIds: [] }).effect === 'allow').length
   const confirmed = connector.signInDetail && 'lockdownConfirmed' in connector.signInDetail ? connector.signInDetail.lockdownConfirmed : []
   const appSaved = oauth && connector.signInDetail !== null && connector.signInDetail.kind !== 'static_headers'
   const lockItems = lockDownItems(connector.url, slug, connector.name)
@@ -492,7 +491,7 @@ export default function ConnectorDetailPage() {
             </div>
             {clients.length === 0 ? <p className="m-0 text-muted-foreground">No AI tools approved yet.</p> : null}
             {clients.map((cl) => {
-              const summary = policySummary(rules, slug, { teamIds: [], agentClientIds: [cl.id] }, tools.length ? tools.map(evalTool) : null)
+              const summary = policySummary(rules, slug, { teamIds: [], agentClientIds: [cl.id] }, tools.length ? tools.map(asTool) : null)
               const badge =
                 summary === 'All tools allowed'
                   ? { cls: 'badge b-allow', text: 'allowed' }

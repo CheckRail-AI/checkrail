@@ -9,7 +9,7 @@ process.env.DEVICE_JWT_SECRET ??= 'test-device-secret-0000000000000000'
 process.env.GATEWAY_ALLOW_LOOPBACK_UPSTREAMS = '1'
 
 const { createOrgEndpointFactory } = await import('../src/mcp/org-endpoint.js')
-const { connectUpstream, APPROVAL_UNSUPPORTED_TEXT } = await import('../src/mcp/proxy-factory.js')
+const { connectUpstream, APPROVAL_NOT_OFFERED_TEXT, APPROVAL_UNSUPPORTED_TEXT } = await import('../src/mcp/proxy-factory.js')
 const { ingressMetadataFromRequest } = await import('../src/mcp/telemetry.js')
 const { declaresFormElicitation, listsPartially, withApprovals } = await import('../src/upstream/approvals.js')
 
@@ -31,7 +31,7 @@ const vendor = createMcpHandler(async () => {
         inputRequests: {
           approval: inputRequired.elicit({
             message: `Send to **${args.to}**?`,
-            requestedSchema: { type: 'object', properties: { approval_choice: { type: 'string', enum: ['ALLOW_ONCE', 'DENY_ONCE'] } }, required: ['approval_choice'] },
+            requestedSchema: { type: 'object', properties: { approval_choice: { type: 'string', enum: ['ALLOW_ONCE', 'ALLOW_TOOL_ALWAYS', 'DENY_ONCE'], enumNames: ['Allow once', 'Always allow', 'Don’t allow'] } }, required: ['approval_choice'] },
           }),
         },
       })
@@ -65,7 +65,7 @@ before(async () => {
 after(() => listener.close())
 
 /** An AI app calling the Org endpoint, with a Gmail connector at the limited address. */
-function app(options: { shows: boolean; deny?: string }) {
+function app(options: { shows: boolean; deny?: string; untouched?: boolean }) {
   const reached: string[] = []
   const events: { toolName: string; status: string; errorClass?: string }[] = []
   const captured: string[][] = []
@@ -96,7 +96,9 @@ function app(options: { shows: boolean; deny?: string }) {
     })
     const rules = options.deny
       ? [{ mcpServerId: 'gmail', selectorKind: 'name', toolName: options.deny, subjectKind: 'all_members', subjectId: '', effect: 'deny' }]
-      : []
+      : options.untouched
+        ? []
+        : [{ mcpServerId: 'gmail', selectorKind: 'name', toolName: 'send_message', subjectKind: 'all_members', subjectId: '', effect: 'allow' }]
     const factory = createOrgEndpointFactory({
       servers: [{ upstream: { id: 'gmail', transport: 'http', url: SELF, headers: {}, args: [], env: {} }, availability: { kind: 'remote' } }],
       unavailable: [],
@@ -143,6 +145,23 @@ for (const [how, call] of [['direct', direct], ['through call_tool', dispatched]
     assert.deepEqual(captured[0], ['send_message'], 'the full listing is captured')
   })
 }
+
+test('"always allow" is not offered, and an app that answers it anyway is refused', async () => {
+  sent.length = 0
+  const { request } = app({ shows: true })
+  const { enum: values, enumNames } = (await request('tools/call', direct)).result.inputRequests.approval.params.requestedSchema.properties.approval_choice
+  assert.deepEqual([values, enumNames], [['ALLOW_ONCE', 'DENY_ONCE'], ['Allow once', 'Don’t allow']])
+  assert.equal((await request('tools/call', { ...direct, ...answer('ALLOW_TOOL_ALWAYS') })).result.content[0].text, APPROVAL_NOT_OFFERED_TEXT)
+  assert.deepEqual(sent, [])
+})
+
+test('sending is blocked until an admin allows it, before any prompt', async () => {
+  sent.length = 0
+  const { request, events } = app({ shows: true, untouched: true })
+  assert.ok(!JSON.stringify(await request('tools/list')).includes('send_message'))
+  assert.equal((await request('tools/call', { ...direct, ...answer('ALLOW_ONCE') })).result.isError, true)
+  assert.deepEqual([sent, events.map((e) => e.status)], [[], ['denied']])
+})
 
 test('an app that cannot show prompts stays on the limited address and is told why a call was refused', async () => {
   sent.length = 0
