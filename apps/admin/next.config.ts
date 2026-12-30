@@ -1,8 +1,11 @@
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import type { NextConfig } from 'next'
 
 const nextConfig: NextConfig = {
   output: 'standalone',
+  // The release this console was built from; only the root layout reads it.
+  env: { APP_VERSION: readFileSync(path.join(__dirname, '../../version.txt'), 'utf8').trim() },
   // Admin does not use next/image; disable server-side image optimization so sharp is never invoked.
   images: { unoptimized: true },
   // No generated AGENTS.md/CLAUDE.md in apps/admin; the root AGENTS.md covers agents.

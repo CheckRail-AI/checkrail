@@ -196,6 +196,13 @@ As `admin@acme.local`: on **Get started**, skip **Tell your team** (the total dr
 org's; hiding is per Member, so another admin still sees the guide. The SSO step also ticks for a Google sign-in managed by the
 Google Workspace of a verified company domain; that needs a real Google client, so `apps/api/test/signup.test.ts` covers it with a stored ID token.
 
+### Version and About, by hand
+
+Account menu (bottom of the sidebar, or top right on **My access**): **About CheckRail** shows the version, and opens a dialog with
+the console, API and gateway versions. Stop the gateway and reopen it: that row says **Did not answer**. A dev server shows no commit;
+start it with `GIT_SHA=$(git rev-parse HEAD)` to see one. The "different versions" warning appears only with
+`DEPLOYMENT_MODE=self_hosted`. `apps/api/test/version.test.ts` and `apps/admin/test/version.test.ts` cover the logic.
+
 ### Bundles, by hand
 
 The whole flow, with the seed users ([ADR-0033](./docs/adr/0033-one-flow-for-bundles.md)). `apps/admin/e2e/bundle-lifecycle.spec.ts` covers steps 1–3 and 6.

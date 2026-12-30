@@ -40,6 +40,7 @@ import { OrgSwitcher } from '@/components/org-switcher'
 import { progress, type Onboarding } from '@/components/get-started'
 import { CheckRailLogo } from '@/components/CheckRailLogo'
 import { SocialMenuItems } from '@/components/social-links'
+import { AboutDialog, AboutMenuItem } from '@/components/about'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -147,6 +148,7 @@ export function AppSidebar() {
   const guideHidden = me?.homeHidden?.includes('guide') ?? false
   const [setup, setSetup] = useState<{ done: number; total: number } | null>(null)
   const [openRequests, setOpenRequests] = useState(0)
+  const [about, setAbout] = useState(false)
   const [waitingReviews, setWaitingReviews] = useState(0)
   useEffect(() => {
     if (!isAdmin) return
@@ -345,6 +347,7 @@ export function AppSidebar() {
             <DropdownMenuSeparator />
             <SocialMenuItems />
             <DropdownMenuSeparator />
+            <AboutMenuItem onOpen={() => setAbout(true)} />
             {analyticsEnabled ? (
               <DropdownMenuItem onClick={() => openConsentSettings()}>
                 <Cookie aria-hidden />
@@ -357,6 +360,7 @@ export function AppSidebar() {
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        <AboutDialog open={about} onOpenChange={setAbout} />
       </nav>
     </Sidebar>
   )

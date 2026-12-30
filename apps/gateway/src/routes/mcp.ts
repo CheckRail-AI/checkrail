@@ -4,6 +4,7 @@ import { bearerToken, requireDevice } from '../middleware/device.js'
 import { deviceTokenSignedByUs, pastUnverifiedExp } from '../lib/tokens.js'
 import { handleMcpIngress } from '../mcp/ingress.js'
 import { tunnelConnectedCount } from '../tunnel/registry.js'
+import { gatewayVersion } from '../version.js'
 import { checkPrincipalRateLimit, clientIp, gatewayRateLimits, MCP_BODY_LIMIT_BYTES } from './org.js'
 
 export const mcp = new Hono()
@@ -57,6 +58,7 @@ mcp.post('/:mcpServerId', mcpBodyLimit, unauthIpLimit, requireDevice(), async (c
 mcp.get('/health/detail', (c) =>
   c.json({
     ok: true,
+    ...gatewayVersion,
     tunnelConnectedDevices: tunnelConnectedCount(),
   }),
 )

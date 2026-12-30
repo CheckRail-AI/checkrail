@@ -327,7 +327,7 @@ SkillPack download URLs are signed by the API; blobs never need public ACLs.
 docker compose exec api node node_modules/prisma/build/index.js migrate deploy --config apps/api/prisma.config.ts
 ```
 4. Restart services.
-5. Confirm `/health` and Admin login.
+5. Confirm `/health` and Admin login. In the console, open the account menu, then **About CheckRail**: the console, API and gateway should all show the new version.
 6. Spot-check desktop sync on one device.
 7. Rebuild and redistribute the desktop agent for the new release ([build it](#build-your-own-desktop-agent)).
 
