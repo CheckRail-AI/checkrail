@@ -29,6 +29,8 @@ export interface MeResponse {
   /** What this Member hid on Home. Absent from older APIs. */
   homeHidden?: HomeSection[]
   productRoles: ProductRole[]
+  /** Terms and marketing emails. Null or absent (self-hosted, older APIs): nothing to ask. */
+  consent?: { termsRequired: boolean; marketing: boolean } | null
   isPlatformOperator?: boolean
   billing?: BillingSummary | null
   /** Absent from older APIs: treat as licensed so nothing disappears. */

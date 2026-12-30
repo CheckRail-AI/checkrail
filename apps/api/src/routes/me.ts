@@ -4,6 +4,7 @@ import { auth } from '../auth.js'
 import { prisma } from '../db.js'
 import { audit } from '../lib/audit.js'
 import { googleWorkspaceDomain } from '../lib/auto-join.js'
+import { consentRequired, consentState, recordConsent } from '../lib/consent.js'
 import { commercialSummary, countActiveSeats, refreshOrgStatus } from '../lib/commercial.js'
 import { isPlatformOperator } from '../middleware/operator.js'
 import { CHECKRAIL_ADMINS_TEAM, seedCheckRailAdminsSafely } from '../catalog/seed-checkrail-admins.js'
@@ -73,6 +74,7 @@ me.get('/v1/me', async (c) => {
         canCreateOrganization: !scope.scoped && (env.selfServeSignup || env.openSignup),
         member: null,
         productRoles: [],
+        consent: scope.scoped ? null : await consentState(session.user.id, null),
         isPlatformOperator: isPlatformOperatorFlag,
         billing: null,
         entitlements: { checkrailAgent: false },
@@ -82,7 +84,7 @@ me.get('/v1/me', async (c) => {
   }
 
   const ctx = memberResult
-  const [organization, isPlatformOperatorFlag, commercial, homePreference] = await Promise.all([
+  const [organization, isPlatformOperatorFlag, commercial, homePreference, consent] = await Promise.all([
     prisma.organization.findUnique({
       where: { id: ctx.organizationId },
       select: { id: true, name: true, slug: true },
@@ -90,6 +92,8 @@ me.get('/v1/me', async (c) => {
     isPlatformOperator(ctx.userId, session.session.id),
     prisma.organizationCommercial.findUnique({ where: { organizationId: ctx.organizationId } }),
     prisma.memberHomePreference.findUnique({ where: { memberId: ctx.memberId }, select: { hidden: true } }),
+    // A link an admin passed on by hand does not prove who opened it: it is never asked to agree to anything.
+    scope.scoped ? null : consentState(ctx.userId, ctx),
   ])
 
   let billing = null
@@ -107,12 +111,51 @@ me.get('/v1/me', async (c) => {
     member: { id: ctx.memberId, orgRole: ctx.orgRole },
     homeHidden: homePreference?.hidden ?? [],
     productRoles: ctx.productRoles,
+    consent,
     isPlatformOperator: isPlatformOperatorFlag,
     billing,
     // No commercial row (dev seeds, pre-billing orgs) means nothing to restrict.
     entitlements: { checkrailAgent: commercial?.checkrailAgent ?? true },
     connectorHostUrl: env.connectorHostUrl ?? null,
   })
+})
+
+/**
+ * Accept the Terms, or opt in to or out of marketing emails. Asked for after sign-in, not on the
+ * sign-up form, so every way in (email link, Google, SSO, invitation, auto-join) meets it.
+ */
+me.post('/v1/me/consent', async (c) => {
+  if (!trustedOrigin(c)) return c.json({ error: 'forbidden', detail: 'trusted Origin header required' }, 403)
+  if (!consentRequired()) return c.json({ error: 'not_found' }, 404)
+  const session = await auth.api.getSession({ headers: c.req.raw.headers })
+  if (!session) return c.json({ error: 'unauthenticated' }, 401)
+  if (await hasScopedSession(session.session.id)) {
+    return c.json({ error: 'session_scoped', detail: 'This requires a full sign-in.' }, 403)
+  }
+  const parsed = z
+    .object({
+      terms: z.literal(true).optional(),
+      /** The organization the Terms shown would bind. Absent: the wording for someone who binds none. */
+      organizationId: z.string().optional(),
+      marketing: z.boolean().optional(),
+    })
+    .refine((v) => v.terms !== undefined || v.marketing !== undefined)
+    .safeParse(await c.req.json().catch(() => null))
+  if (!parsed.success) return c.json({ error: 'invalid_request', issues: parsed.error.issues }, 400)
+  const { terms, organizationId = null, marketing } = parsed.data
+  // The proof German courts ask for: the inbox's owner opted in, not someone who typed the address.
+  if (marketing && !session.user.emailVerified) return c.json({ error: 'email_not_verified' }, 403)
+  const member = await loadMemberContext(c)
+  const ctx = 'error' in member ? null : member
+  // The role or the active organization can change while the page is open: never record a wording nobody saw.
+  if (terms && organizationId !== (ctx?.orgRole === 'owner' ? ctx.organizationId : null)) {
+    return c.json({ error: 'consent_scope_changed' }, 409)
+  }
+  await recordConsent(session.user.id, {
+    ...(terms ? { terms: { organizationId } } : {}),
+    ...(marketing === undefined ? {} : { marketing }),
+  })
+  return c.json({ consent: await consentState(session.user.id, ctx) })
 })
 
 /** Optional parts of Home a Member can hide for themselves. */

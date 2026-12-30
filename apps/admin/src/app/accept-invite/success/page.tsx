@@ -3,6 +3,8 @@
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { apiFetch } from '@/lib/api'
+import type { MeResponse } from '@/lib/rbac'
+import { TermsGate } from '@/components/consent'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -13,15 +15,22 @@ const DARWIN_URL = safeHttpUrl(process.env.NEXT_PUBLIC_AGENT_DOWNLOAD_URL_DARWIN
 const WINDOWS_URL = safeHttpUrl(process.env.NEXT_PUBLIC_AGENT_DOWNLOAD_URL_WINDOWS)
 
 export default function AcceptInviteSuccessPage() {
-  const [orgName, setOrgName] = useState<string | null>(null)
+  const [me, setMe] = useState<MeResponse | null>(null)
   const [loading, setLoading] = useState(true)
 
-  useEffect(() => {
-    apiFetch<{ organization: { name: string } | null }>('/v1/me')
-      .then((me) => setOrgName(me.organization?.name ?? null))
-      .catch(() => setOrgName(null))
+  const load = () =>
+    apiFetch<MeResponse>('/v1/me')
+      .then(setMe)
+      .catch(() => setMe(null))
       .finally(() => setLoading(false))
+
+  useEffect(() => {
+    void load()
   }, [])
+
+  const orgName = me?.organization?.name ?? null
+  if (loading) return <div className="flex min-h-screen items-center justify-center bg-background text-muted-foreground">Loading…</div>
+  if (me?.consent?.termsRequired) return <TermsGate me={me} onDone={load} />
 
   return (
     <div className="relative flex min-h-screen items-center justify-center bg-background px-4 overflow-hidden">
@@ -32,7 +41,7 @@ export default function AcceptInviteSuccessPage() {
             <CheckRailLogo variant="stacked" size={130} />
           </div>
           <CardTitle className="text-2xl font-bold tracking-tight text-center font-heading mt-2">
-            {loading ? 'Welcome' : orgName ? `You're in ${orgName}` : 'Welcome'}
+            {orgName ? `You're in ${orgName}` : 'Welcome'}
           </CardTitle>
           <CardDescription className="text-center text-muted-foreground/80">
             Your organization membership is active.

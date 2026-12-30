@@ -22,6 +22,7 @@ model User {
   invitations      Invitation[]
   ssoproviders     SsoProvider[]
   platformOperator PlatformOperator?
+  consents         UserConsent[]
 
   @@unique([email])
   @@map("user")
@@ -371,6 +372,26 @@ model MemberHomePreference {
   updatedAt DateTime @updatedAt
 
   @@map("memberHomePreference")
+}
+
+/// What a User agreed to on the hosted service: the Terms, and marketing emails. Append-only, so it
+/// proves who agreed to which wording and when; the newest row of a kind is the current state.
+model UserConsent {
+  id             String   @id @default(uuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// `terms` | `marketing_email`
+  kind           String
+  /// false: withdrawn.
+  granted        Boolean
+  /// The published Terms date, or the version of the marketing wording (lib/consent.ts).
+  version        String
+  /// `terms`: the organization an owner accepted for; null for any other Member.
+  organizationId String?
+  createdAt      DateTime @default(now())
+
+  @@index([userId, kind, createdAt])
+  @@map("userConsent")
 }
 
 /// Company domains claimed or verified by an organization.

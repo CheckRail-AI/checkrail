@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { env } from '../env.js'
 import { prisma } from '../db.js'
+import { consentRequired } from '../lib/consent.js'
 import { isPendingInvitation } from '../lib/invite-link.js'
 import { emailEnabled, sendMail, signInMail } from '../lib/mailer.js'
 import { hashVerificationToken, INVITATION_SIGN_IN_PREFIX, signInLink, SIGN_IN_LINK_TTL_SECONDS, ssoManagedEmail } from '../lib/onboarding.js'
@@ -84,8 +85,8 @@ export function buildPublicRoutes(deps: PublicRoutesDeps = {}): Hono {
     return c.json({ url })
   })
 
-  /** What the sign-in pages may offer: "Forgot password?" only when email goes out, Google when configured. */
-  routes.get('/v1/public/auth-config', (c) => c.json({ emailEnabled: mailEnabled, selfServeSignup: env.selfServeSignup, google: !!env.google }))
+  /** What the sign-in pages may offer: "Forgot password?" only when email goes out, Google when configured, our legal pages on the hosted service. */
+  routes.get('/v1/public/auth-config', (c) => c.json({ emailEnabled: mailEnabled, selfServeSignup: env.selfServeSignup, google: !!env.google, legal: consentRequired() }))
 
   return routes
 }

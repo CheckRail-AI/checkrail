@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Laptop, Moon, Sun } from 'lucide-react'
 import { useTheme } from '@/components/theme-provider'
+import { MarketingText } from '@/components/consent'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -76,13 +77,14 @@ const fmtDateTime = (iso: string) =>
   new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 
 export function UserProfile() {
-  const { refresh } = useSession()
+  const { me, refresh } = useSession()
   const { theme, setTheme } = useTheme()
   const [data, setData] = useState<ProfileData | null>(null)
   const [nameDraft, setNameDraft] = useState('')
   const [savingName, setSavingName] = useState(false)
   const [busySessionId, setBusySessionId] = useState<string | null>(null)
   const [switchingOrgId, setSwitchingOrgId] = useState<string | null>(null)
+  const [savingMarketing, setSavingMarketing] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -114,6 +116,21 @@ export function UserProfile() {
       setError(err instanceof ApiError ? err.message : 'Could not update display name')
     } finally {
       setSavingName(false)
+    }
+  }
+
+  async function saveMarketing(marketing: boolean) {
+    setSavingMarketing(true)
+    setError(null)
+    setMessage(null)
+    try {
+      await apiFetch('/v1/me/consent', { method: 'POST', body: JSON.stringify({ marketing }) })
+      await refresh()
+      setMessage(marketing ? 'You will get CheckRail news by email.' : 'You will no longer get CheckRail news by email.')
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not save your email choice')
+    } finally {
+      setSavingMarketing(false)
     }
   }
 
@@ -321,6 +338,31 @@ export function UserProfile() {
               </CardContent>
             </Card>
           </div>
+
+          {me?.consent ? (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Email from CheckRail</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                <label className="flex cursor-pointer items-start gap-3 text-sm has-disabled:cursor-not-allowed">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5 size-4 shrink-0 accent-[var(--primary)]"
+                    checked={me.consent.marketing}
+                    // Anyone may opt out; opting in needs a confirmed address.
+                    disabled={savingMarketing || (!me.consent.marketing && !data.user.emailVerified)}
+                    onChange={(e) => void saveMarketing(e.target.checked)}
+                  />
+                  <MarketingText />
+                </label>
+                {!me.consent.marketing && !data.user.emailVerified ? (
+                  <p className="m-0 text-xs text-muted-foreground">To turn this on, first sign in once with a link we email you. That confirms your address.</p>
+                ) : null}
+                <p className="m-0 text-xs text-muted-foreground">Sign-in links, invitations and billing notices are not affected.</p>
+              </CardContent>
+            </Card>
+          ) : null}
 
           <Card>
             <CardHeader>

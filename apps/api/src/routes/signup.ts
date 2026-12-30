@@ -5,6 +5,7 @@ import { prisma } from '../db.js'
 import { env } from '../env.js'
 import { captureProductEvent, hasAnalyticsConsent } from '../lib/analytics.js'
 import { audit } from '../lib/audit.js'
+import { consentRequired, recordConsent } from '../lib/consent.js'
 import { accessRequestMail, sendMail } from '../lib/mailer.js'
 import {
   dnsHasRecord,
@@ -75,6 +76,10 @@ const createSchema = z.object({
   domain: z.string().max(2000).optional(),
   /** Optional list of domains to claim at org creation. */
   domains: z.array(z.string().max(253)).max(MAX_DOMAINS_PER_ORG).optional(),
+  /** The Terms, accepted for the organization. Required on the hosted service. */
+  acceptTerms: z.boolean().optional(),
+  /** The optional marketing emails box. Only a tick is recorded. */
+  marketing: z.boolean().optional(),
 })
 
 // ponytail: the dev seed and smoke scripts create every org here (CHECKRAIL_OPEN_SIGNUP=1, one IP),
@@ -86,6 +91,7 @@ signup.post('/v1/signup/organization', rateLimit({ windowMs: 3600_000, max: env.
   if ('error' in who) return who.error
   const parsed = createSchema.safeParse(await c.req.json().catch(() => null))
   if (!parsed.success) return c.json({ error: 'invalid_request', issues: parsed.error.issues }, 400)
+  if (consentRequired() && parsed.data.acceptTerms !== true) return c.json({ error: 'terms_required' }, 400)
   if (isReservedOrgSlug(parsed.data.slug)) return c.json({ error: 'slug_reserved' }, 400)
 
   const fromEmail = emailDomain(who.user.email)
@@ -123,6 +129,9 @@ signup.post('/v1/signup/organization', rateLimit({ windowMs: 3600_000, max: env.
     throw err
   }
   if (!org) return c.json({ error: 'create_failed' }, 500)
+  if (consentRequired()) {
+    await recordConsent(who.user.id, { terms: { organizationId: org.id }, ...(parsed.data.marketing ? { marketing: true } : {}) })
+  }
   if (ownsAnOrg) {
     await prisma.organizationCommercial.update({
       where: { organizationId: org.id },

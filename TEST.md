@@ -209,6 +209,15 @@ As `admin@acme.local`: on **Get started**, skip **Tell your team** (the total dr
 org's; hiding is per Member, so another admin still sees the guide. The SSO step also ticks for a Google sign-in managed by the
 Google Workspace of a verified company domain; that needs a real Google client, so `apps/api/test/signup.test.ts` covers it with a stored ID token.
 
+### Terms and marketing emails, by hand
+
+Hosted service only, and off with `CHECKRAIL_OPEN_SIGNUP=1`, so the seed, smoke and E2E scripts never meet it. Start the API with
+`CHECKRAIL_OPEN_SIGNUP=0 CHECKRAIL_SELF_SERVE_SIGNUP=1` and sign up at `/signup`: **Name your organization** has a required Terms box and an
+optional, unticked marketing box. Anyone who joins another way (invitation, Google, SSO, verified domain) gets **Before you start** once.
+**Profile → Email from CheckRail** turns marketing emails on and off. Every answer is a new `userConsent` row.
+`apps/api/test/consent.test.ts` covers the rules. When the published Terms or the marketing wording change, update the versions in
+`apps/api/src/lib/consent.ts`.
+
 ### Version and About, by hand
 
 Account menu (bottom of the sidebar, or top right on **My access**): **About CheckRail** shows the version, and opens a dialog with

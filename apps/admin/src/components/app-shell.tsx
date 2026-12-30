@@ -4,6 +4,7 @@ import { useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { useSession } from '@/lib/session'
 import { AppSidebar } from '@/components/app-sidebar'
+import { TermsGate } from '@/components/consent'
 import { NoOrganization, OrgPicker } from '@/components/org-switcher'
 import { authClient } from '@/lib/auth-client'
 import {
@@ -15,7 +16,7 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter()
-  const { me, loading } = useSession()
+  const { me, loading, refresh } = useSession()
 
   useEffect(() => {
     if (loading || me) return
@@ -46,6 +47,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       />
     )
   }
+
+  if (me.consent?.termsRequired) return <TermsGate me={me} onDone={refresh} />
 
   return (
     <TooltipProvider>
