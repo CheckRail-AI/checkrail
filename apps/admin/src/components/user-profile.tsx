@@ -345,7 +345,7 @@ export function UserProfile() {
                 <CardTitle className="text-base">Email from CheckRail</CardTitle>
               </CardHeader>
               <CardContent className="space-y-2">
-                <label className="flex cursor-pointer items-start gap-3 text-sm">
+                <label className="flex cursor-pointer items-start gap-3 text-sm has-disabled:cursor-not-allowed">
                   <input
                     type="checkbox"
                     className="mt-0.5 size-4 shrink-0 accent-[var(--primary)]"
@@ -356,6 +356,9 @@ export function UserProfile() {
                   />
                   <MarketingText />
                 </label>
+                {!me.consent.marketing && !data.user.emailVerified ? (
+                  <p className="m-0 text-xs text-muted-foreground">To turn this on, first sign in once with a link we email you. That confirms your address.</p>
+                ) : null}
                 <p className="m-0 text-xs text-muted-foreground">Sign-in links, invitations and billing notices are not affected.</p>
               </CardContent>
             </Card>

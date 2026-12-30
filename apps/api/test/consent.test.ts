@@ -10,7 +10,7 @@ const { env } = await import('../src/env.js')
 const { auth } = await import('../src/auth.js')
 const { me } = await import('../src/routes/me.js')
 const { signup } = await import('../src/routes/signup.js')
-const { signInLink } = await import('../src/lib/onboarding.js')
+const { issueSignInLink, signInLink } = await import('../src/lib/onboarding.js')
 const { signInForm } = await import('../src/lib/sign-in-form.js')
 
 describe('terms and marketing consent', () => {
@@ -79,9 +79,39 @@ describe('terms and marketing consent', () => {
     await db.member.deleteMany({ where: { userId: bob.id } })
     await join(bob.id, second, 'owner')
     assert.equal((await consent(bob.cookie))?.termsRequired, true)
-    await post(bob.cookie, { terms: true })
+    // They saw the wording for someone who binds no organization, or for another one: nothing is recorded.
+    assert.equal((await post(bob.cookie, { terms: true })).status, 409)
+    assert.equal((await post(bob.cookie, { terms: true, organizationId: first })).status, 409)
+    assert.equal((await consent(bob.cookie))?.termsRequired, true)
+    assert.equal((await post(bob.cookie, { terms: true, organizationId: second })).status, 200)
     assert.equal((await consent(bob.cookie))?.termsRequired, false)
     assert.equal(await db.userConsent.count({ where: { userId: bob.id, organizationId: second } }), 1)
+  })
+
+  it('records a marketing opt-in given while creating an organization', async () => {
+    const eve = await newUser('eve')
+    const ok = await createOrg(eve.cookie, 'eve', { acceptTerms: true, marketing: true })
+    assert.equal(ok.status, 201)
+    const rows = await db.userConsent.findMany({ where: { userId: eve.id }, orderBy: { kind: 'asc' } })
+    assert.deepEqual(rows.map((r) => [r.kind, r.granted, r.organizationId]), [['marketing_email', true, null], ['terms', true, ok.organizationId]])
+    assert.deepEqual(await consent(eve.cookie), { termsRequired: false, marketing: true })
+  })
+
+  it('never asks, or takes an answer from, someone on a link passed on by hand', async () => {
+    const fay = await newUser('fay')
+    const id = `org-fay-${run}`
+    await db.organization.create({ data: { id, name: id, slug: id, createdAt: new Date() } })
+    orgs.push(id)
+    await join(fay.id, id, 'member')
+    const { email } = await db.user.findUniqueOrThrow({ where: { id: fay.id } })
+    const issued = await issueSignInLink({ id: fay.id, email }, id, { emailEnabled: false })
+    const res = await auth.handler(new Request(issued.link!))
+    const cookie = res.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ')
+    assert.equal(await consent(cookie), null)
+    const refused = await post(cookie, { terms: true })
+    assert.equal(refused.status, 403)
+    assert.equal(((await refused.json()) as { error: string }).error, 'session_scoped')
+    assert.equal((await consent(fay.cookie))?.termsRequired, true)
   })
 
   it('takes marketing opt-in only from a confirmed address, keeps the history, and lets anyone withdraw', async () => {
@@ -98,6 +128,10 @@ describe('terms and marketing consent', () => {
     assert.equal((await consent(cat.cookie))?.marketing, false)
     assert.equal((await post(cat.cookie, { marketing: true })).status, 403)
     assert.equal(await db.userConsent.count({ where: { userId: cat.id, kind: 'marketing_email' } }), 2)
+
+    // An opt-in and a withdrawal in the same millisecond: the withdrawal counts.
+    await db.userConsent.updateMany({ where: { userId: cat.id, kind: 'marketing_email' }, data: { createdAt: new Date() } })
+    assert.equal((await consent(cat.cookie))?.marketing, false)
   })
 
   it('asks for nothing on a self-hosted install', async () => {

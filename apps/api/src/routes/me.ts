@@ -133,17 +133,26 @@ me.post('/v1/me/consent', async (c) => {
     return c.json({ error: 'session_scoped', detail: 'This requires a full sign-in.' }, 403)
   }
   const parsed = z
-    .object({ terms: z.literal(true).optional(), marketing: z.boolean().optional() })
+    .object({
+      terms: z.literal(true).optional(),
+      /** The organization the Terms shown would bind. Absent: the wording for someone who binds none. */
+      organizationId: z.string().optional(),
+      marketing: z.boolean().optional(),
+    })
     .refine((v) => v.terms !== undefined || v.marketing !== undefined)
     .safeParse(await c.req.json().catch(() => null))
   if (!parsed.success) return c.json({ error: 'invalid_request', issues: parsed.error.issues }, 400)
-  const { terms, marketing } = parsed.data
+  const { terms, organizationId = null, marketing } = parsed.data
   // The proof German courts ask for: the inbox's owner opted in, not someone who typed the address.
   if (marketing && !session.user.emailVerified) return c.json({ error: 'email_not_verified' }, 403)
   const member = await loadMemberContext(c)
   const ctx = 'error' in member ? null : member
+  // The role or the active organization can change while the page is open: never record a wording nobody saw.
+  if (terms && organizationId !== (ctx?.orgRole === 'owner' ? ctx.organizationId : null)) {
+    return c.json({ error: 'consent_scope_changed' }, 409)
+  }
   await recordConsent(session.user.id, {
-    ...(terms ? { terms: { organizationId: ctx?.orgRole === 'owner' ? ctx.organizationId : null } } : {}),
+    ...(terms ? { terms: { organizationId } } : {}),
     ...(marketing === undefined ? {} : { marketing }),
   })
   return c.json({ consent: await consentState(session.user.id, ctx) })

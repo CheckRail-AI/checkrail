@@ -31,7 +31,12 @@ export async function consentState(userId: string, member: { organizationId: str
           select: { id: true },
         })
       : null,
-    prisma.userConsent.findFirst({ where: { userId, kind: 'marketing_email' }, orderBy: { createdAt: 'desc' }, select: { granted: true } }),
+    prisma.userConsent.findFirst({
+      where: { userId, kind: 'marketing_email' },
+      // Of two answers in the same millisecond, the refusal counts.
+      orderBy: [{ createdAt: 'desc' }, { granted: 'asc' }],
+      select: { granted: true },
+    }),
   ])
   return { termsRequired: member !== null && !terms, marketing: marketing?.granted === true }
 }

@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { apiFetch } from '@/lib/api'
+import { apiFetch, ApiError } from '@/lib/api'
 import { authClient } from '@/lib/auth-client'
 import type { MeResponse } from '@/lib/rbac'
 import { Button } from '@/components/ui/button'
@@ -89,18 +89,24 @@ export const termsTicked = (form: HTMLFormElement) => new FormData(form).has('te
 export function TermsGate({ me, onDone }: { me: MeResponse; onDone: () => Promise<void> | void }) {
   const [marketing, setMarketing] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const ownedOrganizationId = me.member?.orgRole === 'owner' ? me.organization?.id : undefined
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault()
     const terms = termsTicked(e.currentTarget as HTMLFormElement)
     setBusy(true)
-    setError(false)
+    setError(null)
     try {
-      await apiFetch('/v1/me/consent', { method: 'POST', body: JSON.stringify({ terms, ...(marketing ? { marketing } : {}) }) })
+      await apiFetch('/v1/me/consent', { method: 'POST', body: JSON.stringify({ terms, organizationId: ownedOrganizationId, ...(marketing ? { marketing } : {}) }) })
       await onDone()
-    } catch {
-      setError(true)
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        setError('Your role or organization changed. Read the updated text and confirm again.')
+        await onDone()
+      } else {
+        setError('Could not save your answer. Try again.')
+      }
     } finally {
       setBusy(false)
     }
@@ -121,11 +127,13 @@ export function TermsGate({ me, onDone }: { me: MeResponse; onDone: () => Promis
           <form onSubmit={(e) => void onSubmit(e)} className="space-y-4">
             {error ? (
               <Alert variant="destructive">
-                <AlertDescription>Could not save your answer. Try again.</AlertDescription>
+                <AlertDescription>{error}</AlertDescription>
               </Alert>
             ) : null}
             <ConsentFields
-              forOrganization={me.member?.orgRole === 'owner'}
+              // Other wording, or another organization: the box starts unticked again.
+              key={ownedOrganizationId ?? ''}
+              forOrganization={ownedOrganizationId !== undefined}
               askMarketing={me.user.emailVerified === true && me.consent?.marketing === false}
               marketing={marketing}
               onMarketing={setMarketing}
