@@ -34,7 +34,7 @@ body:
       options:
         - Admin console
         - Connecting an AI tool, or calling a tool through the gateway
-        - Desktop agent
+        - CheckRail Agent (desktop app)
         - Self-hosted install or upgrade
         - API
         - Documentation
@@ -59,7 +59,7 @@ body:
       description: Fill in what applies.
       value: |
         - Operating system and version:
-        - Desktop agent version (at the bottom of its window):
+        - CheckRail Agent (desktop app) version (at the bottom of its window):
         - AI tool and version (Claude, Cursor, …):
         - MCP server or connector:
         - Last version where this worked:
@@ -68,9 +68,9 @@ body:
     attributes:
       label: Logs
       description: |
-        Only the lines from around the time of the problem, with the time and time zone.
+        Only the lines from around the time of the problem, with the time and time zone. Remove tokens, cookies, emails and internal hostnames before you paste.
 
-        - **Desktop agent:** Settings → **Open logs folder**
+        - **CheckRail Agent (desktop app):** Settings → **Open logs folder**
         - **Self-hosted:** `docker compose logs --since 10m api gateway admin`
         - **Admin console:** errors in the browser's developer console
       render: text
