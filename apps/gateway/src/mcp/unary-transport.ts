@@ -109,13 +109,12 @@ export class UnaryHttpTransport implements Transport {
 
   /**
    * Deliver each event as it arrives and stop at the answer to `id`: a server may hold the stream open after it.
-   * False when the stream ended without a JSON-RPC message.
+   * False when the stream ended without that answer: none can follow, so the caller must not wait for one.
    */
   private async deliverEvents(res: UndiciResponse, id: unknown): Promise<boolean> {
     if (!res.body) return false
     const reader = res.body.getReader()
     const decoder = new TextDecoder()
-    let delivered = false
     let total = 0
     let text = ''
     try {
@@ -130,13 +129,12 @@ export class UnaryHttpTransport implements Transport {
           for (const data of sseData(text.slice(0, end))) {
             const m = JSON.parse(data) as Record<string, unknown> | null
             if (!m || typeof m !== 'object' || !('jsonrpc' in m)) continue
-            delivered = true
             this.onmessage?.(m as unknown as JSONRPCMessage)
             if (m.id === id && !('method' in m)) return true
           }
           text = text.slice(end)
         }
-        if (done) return delivered
+        if (done) return false
       }
     } finally {
       await reader.cancel().catch(() => {})
