@@ -91,7 +91,7 @@ const PROVIDERS: {
     name: 'Atlassian',
     selfRegister: true,
     afterRegister: ({ callbackUrl }) => [
-      { text: 'In Atlassian Administration (admin.atlassian.com), open Connectors › Atlassian MCP server › Add domain, and paste this exactly, with the /** at the end. Sign-in fails until it is there:', copy: `${new URL(callbackUrl).origin}/**` },
+      { text: 'In Atlassian Administration (admin.atlassian.com), open Connectors › Atlassian MCP server › Add domain, and add this domain. Sign-in fails until it is there:', copy: new URL(callbackUrl).origin },
     ],
     lockDown: [
       {
