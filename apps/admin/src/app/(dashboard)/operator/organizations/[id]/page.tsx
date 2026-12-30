@@ -466,7 +466,7 @@ export default function OperatorOrgDetailPage() {
                   <p className="text-xs text-muted-foreground">
                     {commercial.stripeSubscriptionId
                       ? 'Set by the Stripe subscription; change it in Stripe.'
-                      : "Sets the plan's seat limit; leaving trial ends it, choosing trial starts 30 days."}
+                      : "Sets the plan's seat limit; leaving trial ends it, choosing trial starts 7 days."}
                   </p>
                 </div>
                 <div className="space-y-2">

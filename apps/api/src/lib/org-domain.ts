@@ -1,7 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { resolveTxt } from 'node:dns/promises'
 import type { PrismaClient } from '../generated/client.js'
-import { TRIAL_DAYS } from './commercial.js'
 import { domainsOverlap } from './sso.js'
 
 /**
@@ -222,15 +221,18 @@ export async function syncLegacySettingsDomain(
   }
 }
 
+/** Separate from the trial; the Terms (clause 3.2) and the privacy policy state it. */
+const UNVERIFIED_DOMAIN_DAYS = 30
+
 /**
- * Release unverified claims once the trial period has passed. The org keeps running;
+ * Release unverified claims after UNVERIFIED_DOMAIN_DAYS. The org keeps running;
  * an admin can name and verify domains again later.
  */
 export async function expireUnverifiedDomains(
   db: Pick<PrismaClient, 'organizationDomain' | 'organizationSettings'>,
   now = new Date(),
 ): Promise<number> {
-  const before = new Date(now.getTime() - TRIAL_DAYS * 86_400_000)
+  const before = new Date(now.getTime() - UNVERIFIED_DOMAIN_DAYS * 86_400_000)
   const expiredRows = await db.organizationDomain.findMany({
     where: { verifiedDomain: null, createdAt: { lte: before } },
     select: { organizationId: true },

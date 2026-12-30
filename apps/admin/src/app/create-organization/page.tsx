@@ -156,12 +156,12 @@ export default function CreateOrganizationPage() {
           </CardTitle>
           <CardDescription className="text-center">
             {created
-              ? `${created.trial ? '' : 'This organization starts on Free (up to 5 people): the 30-day trial comes with your first organization. '}${
+              ? `${created.trial ? '' : 'This organization starts on Free (up to 5 people): the 7-day trial comes with your first organization. '}${
                   multipleCreated
                     ? 'Publish these DNS TXT records to reserve your domains and unlock SSO. You can also skip and finish this from Get started.'
                     : `Publish this DNS TXT record for ${created.domains[0]!.domain} to reserve it and unlock SSO. You can also skip and finish this from Get started.`
                 }`
-              : 'Your 30-day trial covers up to 200 people. After it, Free covers up to 5.'}
+              : 'Your 7-day trial covers up to 200 people. After it, Free covers up to 5.'}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -199,7 +199,7 @@ export default function CreateOrganizationPage() {
                   ))}
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Unverified {multipleCreated ? 'domains reserve nothing and lapse' : 'this domain reserves nothing and lapses'} after your 30-day trial.
+                  Unverified {multipleCreated ? 'domains reserve nothing and lapse' : 'this domain reserves nothing and lapses'} after 30 days.
                 </p>
                 <div className="flex flex-col gap-2">
                   <Button className="w-full font-semibold" disabled={verifying} onClick={() => void checkDns()}>
