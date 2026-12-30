@@ -53,6 +53,8 @@ try {
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const apiUrl = resolveServerApiUrl()
+  // GIT_SHA is baked into our images; Coolify sets SOURCE_COMMIT.
+  const commit = (process.env.GIT_SHA || process.env.SOURCE_COMMIT || '').slice(0, 7)
   const posthogKey = readPosthogKey()
   const posthogHost = readPosthogHost()
   const nonce = (await headers()).get('x-nonce') ?? undefined
@@ -61,6 +63,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     <html lang="en" className={cn('font-sans', inter.variable, outfit.variable, plexMono.variable)} suppressHydrationWarning>
       <head>
         <meta name="checkrail-api-url" content={apiUrl} />
+        <meta name="checkrail-version" content={`${process.env.APP_VERSION} ${commit}`.trim()} />
         {posthogKey ? <meta name="checkrail-posthog-key" content={posthogKey} /> : null}
         {posthogKey ? <meta name="checkrail-posthog-host" content={posthogHost} /> : null}
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: THEME_BOOTSTRAP }} />

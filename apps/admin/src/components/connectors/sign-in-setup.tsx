@@ -91,7 +91,7 @@ const PROVIDERS: {
     name: 'Atlassian',
     selfRegister: true,
     afterRegister: ({ callbackUrl }) => [
-      { text: 'In Atlassian Administration (admin.atlassian.com), open Connectors › Atlassian MCP server › Add domain, and add this domain. Sign-in fails until it is there:', copy: new URL(callbackUrl).origin },
+      { text: 'In Atlassian Administration (admin.atlassian.com), open Connectors › Atlassian MCP server › Add domain, and paste this exactly, with the /** at the end. Sign-in fails until it is there:', copy: `${new URL(callbackUrl).origin}/**` },
     ],
     lockDown: [
       {
@@ -141,6 +141,7 @@ const PROVIDERS: {
       { text: 'Once per tenant, a Global Administrator turns on Work IQ: run this in Azure CLI (or POST the same appId to /servicePrincipals in Graph Explorer). Work IQ also needs a Copilot Studio usage-based billing plan with your users assigned.', copy: 'az ad sp create --id fdcc1f02-fc51-4226-8753-f668596af7f7' },
       { text: 'In the Microsoft Entra admin center, open App registrations › New registration. Name it “CheckRail”, choose Accounts in this organizational directory only, set the redirect URI platform to Web, and paste:', copy: callbackUrl },
       { text: 'Open API permissions › Add a permission › APIs my organization uses, search for Work IQ, choose Delegated permissions › WorkIQAgent.Ask, and add it. Then click Grant admin consent.' },
+      { text: 'Work IQ blocks creating, updating and deleting until your tenant’s policy allows it. To let agents make changes, enable them in the Work IQ MCP policy in the Microsoft 365 admin center.' },
       { text: 'Open Certificates & secrets › New client secret. Copy the Application (client) ID from Overview and the secret’s Value into the fields below, and click Save OAuth app.' },
     ],
     lockDown: [
@@ -175,17 +176,20 @@ const PROVIDERS: {
       },
     ],
   },
-  // Google Workspace MCP servers (Gmail, Calendar, Drive), developer preview Nov 2026: no dynamic registration.
+  // Google Workspace MCP servers, checked against Google's docs Dec 2026: no dynamic registration.
   {
-    match: /(gmail|calendar|drive)mcp\.googleapis\.com/i,
+    match: /((gmail|calendar|drive|sheets|docs|slides|chat|tasks)mcp|people)\.googleapis\.com/i,
     name: 'Google Workspace',
     selfRegister: false,
     connect: ({ callbackUrl, scopes }) => [
-      { text: 'While these servers are in preview, your Google Cloud project must be enrolled in the Google Workspace Developer Preview Program (developers.google.com/workspace/preview). Approval usually takes a few days.' },
-      { text: 'In Google Cloud console, in a project your organization owns, enable the product’s API and its MCP API: Gmail API + Gmail MCP API, Google Calendar API + Calendar MCP API, or Google Drive API + Drive MCP API.' },
+      { text: 'In Google Cloud console, in a project your organization owns, enable the product’s API and its MCP API, for example Gmail API + Gmail MCP API or Google Sheets API + Sheets MCP API. Google Tasks needs only its MCP API, and Google Contacts only the People API.' },
       { text: 'Open Google Auth Platform › Branding and set up the consent screen. Under Audience choose Internal, so only your Workspace accounts can sign in.' },
       { text: 'Open Data Access › Add or remove scopes › Manually add scopes, and add:', copy: scopes.join(' ') },
       { text: 'Open Clients › Create client, choose Web application, and add this under Authorized redirect URIs:', copy: callbackUrl },
+      ...(scopes.some((s) => s.endsWith('/chat.messages.create'))
+        ? [{ text: 'To let agents post in Chat, open Google Chat API › Manage › Configuration, set App name to “Chat MCP”, add any avatar URL and a description, turn off Enable interactive features, and click Save.' }]
+        : []),
+      { text: 'On the same client, select Use this client for an AI-powered agent. Without it, Google refuses every tool call with “invalid token”.' },
       { text: 'Copy the Client ID and Client secret into the fields below, and click Save OAuth app.' },
     ],
     lockDown: [

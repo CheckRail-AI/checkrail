@@ -1,12 +1,13 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { Cookie, Laptop, LogOut, Moon, Sun, User } from 'lucide-react'
 import { NoOrganization, OrgPicker, OrgSwitcher } from '@/components/org-switcher'
 import { CheckRailLogo } from '@/components/CheckRailLogo'
 import { SocialMenuItems } from '@/components/social-links'
+import { AboutDialog, AboutMenuItem } from '@/components/about'
 import { useTheme } from '@/components/theme-provider'
 import {
   DropdownMenu,
@@ -37,6 +38,7 @@ export function MemberShell({ children }: { children: React.ReactNode }) {
   const { me, loading } = useSession()
   const { theme, setTheme } = useTheme()
   const analyticsEnabled = useAnalyticsEnabled()
+  const [about, setAbout] = useState(false)
 
   useEffect(() => {
     if (loading || me) return
@@ -135,6 +137,7 @@ export function MemberShell({ children }: { children: React.ReactNode }) {
               <DropdownMenuSeparator />
               <SocialMenuItems />
               <DropdownMenuSeparator />
+              <AboutMenuItem onOpen={() => setAbout(true)} />
               {analyticsEnabled ? (
                 <DropdownMenuItem onClick={() => openConsentSettings()}>
                   <Cookie aria-hidden />
@@ -152,6 +155,7 @@ export function MemberShell({ children }: { children: React.ReactNode }) {
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
+          <AboutDialog open={about} onOpenChange={setAbout} />
         </div>
       </header>
       <main className="mx-auto flex max-w-[1040px] flex-col gap-8 px-6 pt-10 pb-[72px]">{children}</main>

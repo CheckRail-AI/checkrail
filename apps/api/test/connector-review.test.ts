@@ -169,6 +169,35 @@ describe('connector review (ADR-0014 amendment)', () => {
     assert.equal(await prisma.upstreamOAuthApp.count({ where: appWhere }), 0)
   })
 
+  it('a URL change on the same origin with new scopes starts sign-in over', async () => {
+    const appWhere = { organizationId, mcpServerId: 'versioned' }
+    await createConnectorDraft(sec, { ...draft('versioned'), url: 'https://v.example/v1/mcp', auth: { type: 'oauth', scopes: ['read:old', 'write:old'] } })
+    const data = { ...appWhere, issuer: 'https://v.example', authorizationEndpoint: 'https://v.example/a', tokenEndpoint: 'https://v.example/t', clientId: 'c', scopes: ['read:old', 'write:old'] }
+    const app = await prisma.upstreamOAuthApp.create({ data })
+    await enableConnectorInline(sec, 'versioned')
+    await prisma.linkedAccount.create({ data: { organizationId, memberId: sec.memberId, appId: app.id } })
+
+    // The same scopes in another order are no change: members stay linked, and the app keeps its own snapshot.
+    await prisma.upstreamOAuthApp.update({ where: { id: app.id }, data: { scopes: ['app:own'] } })
+    assert.equal((await changeConnectorUrl(sec, 'versioned', 'https://v.example/v1/other', ['write:old', 'read:old'])).linkedAccountsRevoked, 0)
+    assert.deepEqual((await prisma.upstreamOAuthApp.findUniqueOrThrow({ where: { id: app.id } })).scopes, ['app:own'])
+
+    const moved = await changeConnectorUrl(sec, 'versioned', 'https://v.example/v2/mcp', ['read:new', 'read:new'])
+    assert.equal(moved.linkedAccountsRevoked, 1)
+    assert.equal(moved.oauthAppRemoved, false, "an admin's own app stays")
+    assert.deepEqual((await prisma.mcpServer.findFirstOrThrow({ where: { organizationId, slug: 'versioned' } })).scopes, ['read:new'])
+    // The gateway refreshes with the app's scopes, so they move too.
+    assert.deepEqual((await prisma.upstreamOAuthApp.findUniqueOrThrow({ where: { id: app.id } })).scopes, ['read:new'])
+    assert.match(moved.reviewRequest.decisionNote!, /read:new/)
+
+    await prisma.upstreamOAuthApp.update({ where: { id: app.id }, data: { source: 'dcr' } })
+    assert.equal((await changeConnectorUrl(sec, 'versioned', 'https://v.example/v3/mcp', ['read:newer'])).oauthAppRemoved, true)
+
+    await createConnectorDraft(sec, draft('noauth'))
+    await enableConnectorInline(sec, 'noauth')
+    await assert.rejects(changeConnectorUrl(sec, 'noauth', 'https://noauth.example/v2', ['x']), (e) => code(e) === 'invalid_request')
+  })
+
   it('a lost race on the URL swap rolls back: the self-registered app survives', async () => {
     await createConnectorDraft(sec, draft('raced', { type: 'oauth' }))
     const appWhere = { organizationId, mcpServerId: 'raced' }

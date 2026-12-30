@@ -8,6 +8,7 @@ import {
   Bot,
   Building2,
   ChevronsUpDown,
+  CircleArrowUp,
   CircleCheck,
   Cookie,
   House,
@@ -40,6 +41,9 @@ import { OrgSwitcher } from '@/components/org-switcher'
 import { progress, type Onboarding } from '@/components/get-started'
 import { CheckRailLogo } from '@/components/CheckRailLogo'
 import { SocialMenuItems } from '@/components/social-links'
+import { AboutDialog, AboutMenuItem } from '@/components/about'
+import { UpdateDialog } from '@/components/update-dialog'
+import { useUpdates } from '@/lib/updates'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -147,6 +151,9 @@ export function AppSidebar() {
   const guideHidden = me?.homeHidden?.includes('guide') ?? false
   const [setup, setSetup] = useState<{ done: number; total: number } | null>(null)
   const [openRequests, setOpenRequests] = useState(0)
+  const [about, setAbout] = useState(false)
+  const updates = useUpdates()
+  const [updating, setUpdating] = useState(false)
   const [waitingReviews, setWaitingReviews] = useState(0)
   useEffect(() => {
     if (!isAdmin) return
@@ -178,6 +185,8 @@ export function AppSidebar() {
   const { state, toggleSidebar } = useSidebar()
   const collapsed = state === 'collapsed'
   const analyticsEnabled = useAnalyticsEnabled()
+  const securityUpdate = updates?.releases.some((r) => r.security)
+  const updateLabel = securityUpdate ? 'Security update' : 'Update available'
 
   async function signOut() {
     resetAnalytics()
@@ -285,6 +294,21 @@ export function AppSidebar() {
               badge={<span className="ml-auto rounded border border-input px-1.5 text-[11px] leading-4 text-muted-foreground">Upgrade</span>}
             />
           ) : null}
+          {updates?.releases.length ? (
+            <>
+              <button
+                type="button"
+                aria-label={collapsed ? updateLabel : undefined}
+                onClick={() => setUpdating(true)}
+                className={`flex h-9 cursor-pointer items-center gap-2.5 rounded-lg px-2.5 font-medium transition-colors hover:bg-secondary group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0 ${securityUpdate ? 'text-credential' : 'text-foreground'}`}
+              >
+                <CircleArrowUp className="size-[18px] shrink-0" aria-hidden />
+                <span className={fullOnly}>{updateLabel}</span>
+                <span className={`badge ml-auto ${securityUpdate ? 'b-key' : 'b-allow'} ${fullOnly}`}>v{updates.releases[0]!.version}</span>
+              </button>
+              <UpdateDialog updates={updates} open={updating} onOpenChange={setUpdating} />
+            </>
+          ) : null}
           {isAdmin ? (
             <NavLink
               item={{ href: '/settings/org', label: 'Settings', icon: Settings, match: (p) => p.startsWith('/settings') }}
@@ -345,6 +369,7 @@ export function AppSidebar() {
             <DropdownMenuSeparator />
             <SocialMenuItems />
             <DropdownMenuSeparator />
+            <AboutMenuItem onOpen={() => setAbout(true)} />
             {analyticsEnabled ? (
               <DropdownMenuItem onClick={() => openConsentSettings()}>
                 <Cookie aria-hidden />
@@ -357,6 +382,7 @@ export function AppSidebar() {
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        <AboutDialog open={about} onOpenChange={setAbout} />
       </nav>
     </Sidebar>
   )

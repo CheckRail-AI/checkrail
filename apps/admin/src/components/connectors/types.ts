@@ -116,6 +116,8 @@ export interface CatalogTool {
   readOnlyHint: boolean | null
   destructiveHint: boolean | null
   unannotated: boolean
+  /** Denied until a rule allows it by name (Gmail's sending tools). */
+  offByDefault?: boolean
 }
 
 export interface TeamRef {

@@ -189,12 +189,49 @@ npm -w @checkrail-ai/connector-host test
 cd apps/desktop/src-tauri && cargo test
 ```
 
+### Marketplace addresses
+
+```bash
+node scripts/check-catalog.mjs                # every vendor-hosted entry; or name some: ... linear notion
+node --test scripts/check-catalog.test.mjs    # the script's own tests, no network
+```
+
+Asks each MCP server in `apps/api/src/marketplace/catalog.ts` to initialize. Needs Node 24 and internet access, but no `npm install`, keys or running stack.
+A sign-in challenge counts as healthy. Timeouts, dropped connections, 429 and 5xx are tried three times over about a minute. It exits 1 and names each entry that failed, and why.
+Entries served by connector-host are listed as not checked; `npm -w @checkrail-ai/connector-host test` covers those.
+It does not sign in, so a pass does not prove that OAuth or the tools work: use **Test with your account** for that. Some vendors also answer 401 on any path, so a wrong path there can pass.
+CI runs it daily, and on demand from **Actions → catalog → Run workflow**.
+
 ### Get started and Home, by hand
 
 As `admin@acme.local`: on **Get started**, skip **Tell your team** (the total drops by one) and bring it back. On **Home**, use
 **Hide guide** and the × on the welcome, reload (both stay hidden), then bring them back from **Customize**. Skips are the
 org's; hiding is per Member, so another admin still sees the guide. The SSO step also ticks for a Google sign-in managed by the
 Google Workspace of a verified company domain; that needs a real Google client, so `apps/api/test/signup.test.ts` covers it with a stored ID token.
+
+### Version and About, by hand
+
+Account menu (bottom of the sidebar, or top right on **My access**): **About CheckRail** shows the version, and opens a dialog with
+the console, API and gateway versions. Stop the gateway and reopen it: that row says **Did not answer**. A dev server shows no commit;
+start it with `GIT_SHA=$(git rev-parse HEAD)` to see one. The "different versions" warning appears only with
+`DEPLOYMENT_MODE=self_hosted`. `apps/api/test/version.test.ts` and `apps/admin/test/version.test.ts` cover the logic.
+
+### Update notice, by hand
+
+Needs `DEPLOYMENT_MODE=self_hosted` and an admin. The notice only shows when GitHub has a newer release, so put an older version in the root
+`version.txt` (don't commit it) and restart the API: **Update available** appears above **Settings** in the sidebar and opens the steps.
+**Settings → General → Check for new versions** turns it off and writes `config.yaml` to `BLOB_LOCAL_ROOT` (`apps/api/.blobs` in dev).
+Make that file read-only and reload: the switch is locked. `apps/api/test/updates.test.ts` covers the daily limit, what is sent, the
+security and breaking flags, and the file.
+
+### Outdated CheckRail Agents, by hand
+
+Run the API with a root `version.txt` newer than the agent's `apps/desktop/src-tauri/Cargo.toml` (don't commit it), with one enrolled
+laptop. After the next sync the agent says **CheckRail Agent is out of date**, and **Devices** shows **Outdated** next to its version.
+To try the agent's own updater, build two versions with a throwaway key ([agent updates](./docs/desktop/code-signing.md#agent-updates)), give
+them their own `identifier` and `CHECKRAIL_ROOT` so your installed agent is not touched, and serve `latest.json` locally. A `--debug` build
+accepts `http://` addresses. Check that quitting installs the update, that **Restart now** comes back on the new version, and that a changed
+file is refused. `cargo test` covers which notice shows; the download and install have no automated test.
 
 ### Bundles, by hand
 

@@ -1,0 +1,33 @@
+name: catalog
+
+# Vendors move their MCP servers without telling us. Asks every address in the
+# Marketplace catalog to answer, with no credentials, and fails naming each one that
+# doesn't (scripts/check-catalog.mjs). A PR runs only the script's tests, so a vendor
+# outage cannot block a merge.
+on:
+  schedule:
+    - cron: '17 6 * * *' # daily, off the hour when GitHub's queue is busiest
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'apps/api/src/marketplace/catalog.ts'
+      - 'scripts/check-catalog*'
+      - '.github/workflows/catalog.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - run: node --test scripts/check-catalog.test.mjs
+      - if: github.event_name != 'pull_request'
+        run: node scripts/check-catalog.mjs

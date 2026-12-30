@@ -1,4 +1,4 @@
-import { effectiveToolAnnotations, evaluateToolPolicy, type PinnedToolAnnotations, type PolicyRule, type PolicySubject } from '@checkrail-ai/mcp-governance'
+import { effectiveToolAnnotations, evaluateToolPolicy, offByDefault, type PinnedToolAnnotations, type PolicyRule, type PolicySubject } from '@checkrail-ai/mcp-governance'
 import { mergePinned, toPolicyRule } from '@checkrail-ai/mcp-governance/policy-store'
 import { prisma } from '../db.js'
 
@@ -50,12 +50,12 @@ export interface ToolChange {
 const hints = (v: PinnedToolAnnotations): PinnedToolAnnotations => ({ readOnlyHint: v.readOnlyHint, destructiveHint: v.destructiveHint })
 
 /** Everyone, or only a Team or AI tool with an exception. */
-function reach(rules: readonly PolicyRule[], mcpServerId: string, name: string, live: PinnedToolAnnotations, pinned: PinnedToolAnnotations): Reach {
+function reach(rules: readonly PolicyRule[], mcpServerId: string, name: string, live: PinnedToolAnnotations, pinned: PinnedToolAnnotations, off: boolean): Reach {
   const annotations = effectiveToolAnnotations(
     { readOnlyHint: live.readOnlyHint ?? undefined, destructiveHint: live.destructiveHint ?? undefined },
     pinned,
   )
-  const allowed = (subject: PolicySubject) => evaluateToolPolicy(rules, mcpServerId, { name, annotations }, subject).effect === 'allow'
+  const allowed = (subject: PolicySubject) => evaluateToolPolicy(rules, mcpServerId, { name, annotations, offByDefault: off }, subject).effect === 'allow'
   if (allowed({ teamIds: [], agentClientIds: [] })) return 'everyone'
   const exceptions = rules.filter((r) => r.mcpServerId === mcpServerId && r.subjectKind !== 'all_members')
   return exceptions.some((r) =>
@@ -73,6 +73,7 @@ export function foldToolChanges(input: {
   /** The version served now, by tool name; absent = no longer advertised. */
   live: ReadonlyMap<string, ToolVersion>
   rules: readonly PolicyRule[]
+  serverUrl?: string | null
   /** When the server's first listing was logged as changes; null = its baseline was silent. */
   firstSeenAt: Date | null
 }): ToolChange[] {
@@ -108,8 +109,9 @@ export function foldToolChanges(input: {
       if (new Set(seen.map((v) => v.descriptionHash)).size > 1) reasons.push('description')
       if (new Set(seen.map((v) => `${v.readOnlyHint}/${v.destructiveHint}`)).size > 1) reasons.push('label')
     }
-    const reachNow = current ? reach(rules, mcpServerId, toolName, current, seen.map(hints).reduce(mergePinned)) : 'nobody'
-    const reachAfter = current ? reach(rules, mcpServerId, toolName, current, hints(current)) : 'nobody'
+    const off = offByDefault(input.serverUrl, toolName)
+    const reachNow = current ? reach(rules, mcpServerId, toolName, current, seen.map(hints).reduce(mergePinned), off) : 'nobody'
+    const reachAfter = current ? reach(rules, mcpServerId, toolName, current, hints(current), off) : 'nobody'
     return {
       toolName,
       kind,
@@ -149,12 +151,13 @@ export async function loadToolChanges(organizationId: string, mcpServerId?: stri
   const servers = [...new Set(changes.map((c) => c.mcpServerId))]
   if (servers.length === 0) return new Map()
   const ids = [...new Set(changes.flatMap((c) => [c.beforeEntryId, c.afterEntryId]).filter((id): id is string => Boolean(id)))]
-  const [entries, rules, firstSeen] = await Promise.all([
+  const [entries, rules, urls, firstSeen] = await Promise.all([
     prisma.mcpToolCatalogEntry.findMany({
       where: { organizationId, mcpServerId: { in: servers }, OR: [{ retiredAt: null }, { id: { in: ids } }] },
       select: { id: true, mcpServerId: true, toolName: true, descriptionHash: true, schemaHash: true, readOnlyHint: true, destructiveHint: true, retiredAt: true },
     }),
     prisma.toolPolicyRule.findMany({ where: { organizationId, mcpServerId: { in: servers } } }).then((rows) => rows.map(toPolicyRule)),
+    prisma.mcpServer.findMany({ where: { organizationId, slug: { in: servers } }, select: { slug: true, url: true } }),
     // The server's first logged changes are its first listing when nothing was stored before them.
     prisma.$queryRaw<{ mcpServerId: string; at: Date }[]>`
       SELECT f."mcpServerId", f."at"
@@ -182,6 +185,7 @@ export async function loadToolChanges(organizationId: string, mcpServerId?: stri
         versions,
         live: new Map(entries.filter((e) => e.mcpServerId === server && !e.retiredAt).map((e) => [e.toolName, e])),
         rules: rules.filter((r) => r.mcpServerId === server),
+        serverUrl: urls.find((u) => u.slug === server)?.url,
         firstSeenAt: firstSeen.find((f) => f.mcpServerId === server)?.at ?? null,
       }),
     ]),

@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { SKILL_PACKS_SERVER_ID } from '@checkrail-ai/manifest-schema'
-import { policyLabel, policySummary } from '@checkrail-ai/mcp-governance'
+import { offByDefault, policyLabel, policySummary } from '@checkrail-ai/mcp-governance'
 import { loadToolPolicy, toPolicyRule } from '@checkrail-ai/mcp-governance/policy-store'
 import { API_KEY_CLIENT_ID, API_KEY_CLIENT_NAME } from '@checkrail-ai/mcp-governance/api-key'
 import { getActivity, getMemberActivityPage, loadOrgRetentionDays, parseAnalyticsWindow } from '../analytics/index.js'
@@ -268,7 +268,7 @@ home.get('/v1/me/access', async (c) => {
     connectors: servers.map((server) => {
       const tools = catalog
         .filter((t) => t.mcpServerId === server.id)
-        .map((t) => ({ name: t.toolName, annotations: { readOnlyHint: t.readOnlyHint ?? undefined, destructiveHint: t.destructiveHint ?? undefined } }))
+        .map((t) => ({ name: t.toolName, offByDefault: offByDefault(server.url, t.toolName), annotations: { readOnlyHint: t.readOnlyHint ?? undefined, destructiveHint: t.destructiveHint ?? undefined } }))
       const app = appBy.get(server.id)
       return {
         slug: server.id,

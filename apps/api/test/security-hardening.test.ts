@@ -827,5 +827,22 @@ describe('control-plane security hardening (HTTP + Postgres)', () => {
       body: JSON.stringify({ agentVersion: '1.2.3' }),
     })
     assert.equal(okHb.status, 200)
+    // The desktop agent reads this field to learn that it is outdated.
+    const { serverVersion } = (await okHb.json()) as { serverVersion: string }
+    assert.match(serverVersion, /^\d+\.\d+\.\d+$/)
+
+    // Devices tells admins which laptops run an older agent than this server.
+    for (const [agentVersion, outdated] of [['0.0.1', true], [serverVersion, false]] as const) {
+      await db.device.update({ where: { id: devId }, data: { agentVersion } })
+      const listRes = await app.request('/v1/devices', { headers: { cookie: userFullCookie } })
+      assert.equal(listRes.status, 200)
+      const list = (await listRes.json()) as { serverVersion: string; devices: { id: string; agentOutdated: boolean }[] }
+      assert.equal(list.serverVersion, serverVersion)
+      assert.equal(list.devices.find((d) => d.id === devId)?.agentOutdated, outdated)
+      const detailRes = await app.request(`/v1/devices/${devId}`, { headers: { cookie: userFullCookie } })
+      assert.equal(detailRes.status, 200)
+      const { device } = (await detailRes.json()) as { device: { agentOutdated: boolean } }
+      assert.equal(device.agentOutdated, outdated)
+    }
   })
 })

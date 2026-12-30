@@ -19,6 +19,8 @@ import {
 import { OutcomeBadge } from '@/components/usage/outcomes'
 import { apiFetch } from '@/lib/api'
 import { useSession } from '@/lib/session'
+import { UpdateDialog } from '@/components/update-dialog'
+import { useUpdates } from '@/lib/updates'
 
 /** Connectors with tool changes listed under Needs you before the rest fold. */
 const MAX_TOOL_CHANGES = 4
@@ -100,6 +102,9 @@ export default function HomePage() {
   const { data: onboarding } = useOnboarding(isAdmin)
   const setupLeft = onboarding ? Boolean(progress(onboarding).next) : false
   const [notice, setNotice] = useState<string | null>(null)
+  const updates = useUpdates()
+  const fixes = updates?.releases.filter((r) => r.security) ?? []
+  const [updating, setUpdating] = useState(false)
 
   // Home is the admin's map; everyone else lands where their work is.
   useEffect(() => {
@@ -129,7 +134,7 @@ export default function HomePage() {
   const org = me?.organization?.name ?? 'your organization'
   const groups = groupRequests(requests)
   const needs = data
-    ? groups.length + data.needsYou.reviews.length + (data.needsYou.otherReviews ? 1 : 0) + data.needsYou.unannotated.length + data.needsYou.toolChanges.length
+    ? groups.length + data.needsYou.reviews.length + (data.needsYou.otherReviews ? 1 : 0) + data.needsYou.unannotated.length + data.needsYou.toolChanges.length + (fixes.length ? 1 : 0)
     : 0
   const attempt = (action: Promise<void>, done: string | null = null) => {
     setNotice(null)
@@ -202,6 +207,24 @@ export default function HomePage() {
                   ? 'Nothing yet. AI-tool requests from members and connectors waiting for review land here.'
                   : 'Nothing needs you right now.'}
               </p>
+            ) : null}
+            {updates && fixes.length ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setUpdating(true)}
+                  className="flex cursor-pointer justify-between gap-3 rounded-[10px] border border-credential-line bg-credential-soft p-3.5 text-left"
+                >
+                  <span className="flex flex-col gap-0.5">
+                    <b>Security update available</b>
+                    <span className="text-muted-foreground">
+                      {fixes.map((r) => `v${r.version}`).join(', ')} {fixes.length === 1 ? 'fixes' : 'fix'} a security issue. You run v{updates.current}.
+                    </span>
+                  </span>
+                  <span className="whitespace-nowrap text-credential">See how to update →</span>
+                </button>
+                <UpdateDialog updates={updates} open={updating} onOpenChange={setUpdating} />
+              </>
             ) : null}
             {groups.map((g) => (
               <AiToolRequestCard key={g.entry.id} group={g} teams={teams} onDecided={() => void load()} />

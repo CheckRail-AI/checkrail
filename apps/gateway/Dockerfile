@@ -67,6 +67,10 @@ COPY packages/credential-broker ./packages/credential-broker
 COPY packages/mcp-governance ./packages/mcp-governance
 COPY --chmod=755 apps/gateway/docker-entrypoint.sh /entrypoint.sh
 COPY apps/gateway/src ./apps/gateway/src
+# What the console's About dialog shows. Last, so a new commit rebuilds no other layer.
+COPY version.txt ./
+ARG GIT_SHA=
+ENV GIT_SHA=$GIT_SHA
 
 USER gateway
 EXPOSE 3002

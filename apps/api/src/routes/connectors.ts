@@ -19,6 +19,7 @@ import {
   enableConnectorInline,
   reenableConnector,
   submitConnectorForReview,
+  scopesField,
   upstreamUrl,
 } from '../lib/connector-review.js'
 import { CONNECTOR_TEST_PATH, connectorTestToken } from '../lib/internal-token.js'
@@ -546,7 +547,7 @@ connectors.post('/v1/connectors/:id/url', async (c) => {
   const member = c.get('member')
   const row = await loadConnector(member.organizationId, c.req.param('id'))
   if (!row) return c.json({ error: 'not_found' }, 404)
-  const parsed = z.object({ url: upstreamUrl }).strict().safeParse(await c.req.json().catch(() => null))
+  const parsed = z.object({ url: upstreamUrl, scopes: scopesField }).strict().safeParse(await c.req.json().catch(() => null))
   if (!parsed.success) return c.json({ error: 'invalid_request', detail: parsed.error.issues[0]?.message }, 400)
   const stored = await prisma.upstreamOAuthApp.findUnique({
     where: { organizationId_mcpServerId: { organizationId: member.organizationId, mcpServerId: row.slug } },
@@ -555,7 +556,7 @@ connectors.post('/v1/connectors/:id/url', async (c) => {
   if (movesCredentials(row, stored, { url: parsed.data.url }) === 'admin_only' && !hasRole(member.productRoles, 'admin')) {
     return c.json({ error: 'forbidden', required: 'admin', detail: 'an admin changes the url of a connector with stored credentials' }, 403)
   }
-  const result = await withAuthoring(() => changeConnectorUrl(memberActor(member), row.id, parsed.data.url))
+  const result = await withAuthoring(() => changeConnectorUrl(memberActor(member), row.id, parsed.data.url, parsed.data.scopes))
   if ('error' in result) return c.json(result.error, result.status)
   const { linkedAccountsRevoked, oauthAppRemoved, inlineInBundle, reviewRequest } = result.value
   const updated = await loadConnector(member.organizationId, row.id)

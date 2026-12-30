@@ -1,3 +1,4 @@
+import { offByDefault } from '@checkrail-ai/mcp-governance'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { createCatalogRecorder } from '@checkrail-ai/mcp-governance/catalog-store'
@@ -62,6 +63,7 @@ toolCatalog.use('/v1/mcp-servers/:id/tool-catalog', requireMember(), requireAnyP
 toolCatalog.get('/v1/mcp-servers/:id/tool-catalog', async (c) => {
   const { organizationId } = c.get('member')
   const mcpServerId = c.req.param('id')
+  const server = await prisma.mcpServer.findFirst({ where: { organizationId, slug: mcpServerId }, select: { url: true } })
   const tools = await prisma.mcpToolCatalogEntry.findMany({
     where: { organizationId, mcpServerId, retiredAt: null },
     orderBy: { toolName: 'asc' },
@@ -77,7 +79,7 @@ toolCatalog.get('/v1/mcp-servers/:id/tool-catalog', async (c) => {
   })
   return c.json({
     mcpServerId,
-    tools: tools.map((t) => ({ ...t, unannotated: t.readOnlyHint === null && t.destructiveHint === null })),
+    tools: tools.map((t) => ({ ...t, unannotated: t.readOnlyHint === null && t.destructiveHint === null, offByDefault: offByDefault(server?.url, t.toolName) })),
   })
 })
 

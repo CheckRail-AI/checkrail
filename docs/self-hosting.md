@@ -38,7 +38,7 @@ flowchart TB
 | **MCP Gateway** (`apps/gateway`) | Recommended | Serves the Org MCP Endpoint (no laptop install required) and device `local_proxy` |
 | **Desktop agent** | Optional | Only needed for managing local laptop configs, SkillPacks, and stdio servers ([build it](#build-your-own-desktop-agent)) |
 
-No Stripe, no license key, no seat limit, no call home.
+No Stripe, no license key, no seat limit, no telemetry to CheckRail. The one call an install makes on its own is a daily look at our public GitHub releases, which you can [turn off](#update-check).
 
 ---
 
@@ -115,7 +115,7 @@ docker compose exec api node --import tsx scripts/bootstrap-self-hosted-admin.ts
 | `SMTP_FROM` | If `SMTP_HOST` | Sender, e.g. `CheckRail <no-reply@yourcompany.com>` |
 | `TYPESAFE_API_KEY` | Optional | Your own [TypeSafe](https://typesafe.ai) key for AI Assist: SkillPack risk signals, review triage and catalog rerank. Unset = the manual fallbacks (see [AI Assist](#ai-assist)) |
 | `BLOB_BACKEND` | Optional | `local` (default), `postgres`, or `s3` |
-| `BLOB_LOCAL_ROOT` | Optional | Path for local blobs |
+| `BLOB_LOCAL_ROOT` | Optional | Folder for local blobs and `config.yaml` ([update check](#update-check)). `/data/blobs` in our image |
 | `BLOB_S3_*` | If `s3` | R2/S3-compatible settings |
 
 **Not used on self-hosted:** `STRIPE_*`. **No longer read anywhere:** `CHECKRAIL_LICENSE`, `LICENSE_VERIFY_KEY`, `LICENSE_SIGNING_KEY`, `AI_KEY_ENCRYPTION_KEY`, `AI_VENDOR_OPENAI_API_KEY`, `AI_VENDOR_ANTHROPIC_API_KEY`, `AI_VENDOR_GOOGLE_API_KEY`; remove them.
@@ -279,6 +279,7 @@ Output lands in `apps/desktop/src-tauri/target/release/bundle/`. Set the signing
 | Desktop → Gateway | Inbound to gateway | MCP `local_proxy` traffic |
 | API → git / npm | Outbound | SkillPack git/registry ingest |
 | API → MCP upstreams | Outbound | Org-configured MCP servers |
+| API → `api.github.com` | Outbound | [Update check](#update-check), at most once a day; optional |
 
 Terminate TLS at your ingress. Set `BETTER_AUTH_URL`, `ADMIN_ORIGIN`, and `NEXT_PUBLIC_API_URL` to the **public HTTPS** URLs, not internal service names.
 
@@ -317,19 +318,42 @@ SkillPack download URLs are signed by the API; blobs never need public ACLs.
 
 ---
 
+## Update check
+
+When an admin opens the console, the API asks GitHub for the list of CheckRail releases, at most once a day, and shows a newer one in the sidebar. A release with a security fix also shows under **Needs you** on Home. The server never updates itself.
+
+- **What is sent:** a plain request to `https://api.github.com/repos/CheckRail-AI/checkrail/releases` with the user agent `CheckRail`. No version, organization or install ID. GitHub sees your server's IP address; CheckRail sees nothing.
+- **Turn it off** under **Settings → General → Check for new versions**. You then won't hear about security fixes in the console; watch the releases on GitHub instead.
+- **Where the switch is saved:** `config.yaml` in `BLOB_LOCAL_ROOT`, whichever `BLOB_BACKEND` you use. The Compose stack keeps that folder in its `blobs` volume. Without a persistent volume there, the switch goes back to on when the container is replaced; with several API copies, they need to share it.
+- **Set it before the first start, or manage it yourself:** put the file there with the line below. If the API cannot write to it, the console shows the switch locked. An edit counts at once. If the file cannot be read, the check stays off.
+
+```yaml
+updateCheck: false
+```
+
+No network access to GitHub is fine: the console just shows no notice.
+
+---
+
 ## Upgrades
 
 1. Backup Postgres and blob storage.
-2. Deploy new API/Admin/Gateway images or binaries.
+2. Read the [release notes](https://github.com/CheckRail-AI/checkrail/releases) of every release you are moving past, "Breaking changes" first. Then deploy the new API/Admin/Gateway images or binaries. With Docker Compose, set `CHECKRAIL_VERSION` in `deploy/self-hosted/.env` to the new tag and run:
+
+```bash
+docker compose pull && docker compose up -d
+```
+
+   Add `--profile connectors` after `docker compose`, both times, if you run hosted connectors. If you build the images yourself, check out the release tag and run `docker compose build` instead of `pull`.
 3. Run migrations (automatic on API container start via `docker-entrypoint.sh`; or manually):
 
 ```bash
 docker compose exec api node node_modules/prisma/build/index.js migrate deploy --config apps/api/prisma.config.ts
 ```
 4. Restart services.
-5. Confirm `/health` and Admin login.
+5. Confirm `/health` and Admin login. In the console, open the account menu, then **About CheckRail**: the console, API and gateway should all show the new version.
 6. Spot-check desktop sync on one device.
-7. Rebuild and redistribute the desktop agent for the new release ([build it](#build-your-own-desktop-agent)).
+7. Rebuild and redistribute the desktop agent for the new release ([build it](#build-your-own-desktop-agent)). **Devices** marks every laptop whose agent is older than the server, and the agent tells its user. A build can also [update itself](./desktop/code-signing.md#agent-updates).
 
 **Better Auth `/api/auth/organization/create`:** answers 404 over HTTP in every environment, including dev with `CHECKRAIL_OPEN_SIGNUP=1`. Create orgs from the console sign-up (`POST /v1/signup/organization`) or the operator API (`POST /v1/operator/organizations`); the repo's seed and smoke scripts already do.
 

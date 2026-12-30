@@ -32,7 +32,7 @@ const upstreamUrl = z
     'connector URLs must be https',
   )
 
-const scopesField = z.array(z.string().trim().min(1).max(200)).max(50).optional()
+export const scopesField = z.array(z.string().trim().min(1).max(200)).max(50).optional()
 
 export const connectorAuth = z.discriminatedUnion('type', [
   z.object({ type: z.literal('none') }),
@@ -358,38 +358,47 @@ export function movesOrigin(from: string, to: string): boolean {
  * server to trust, so nothing that server's predecessor issued goes with it:
  * Members' tokens are revoked and a self-registered OAuth app is removed before
  * the swap. Shared headers and client credentials do follow, which is why the
- * route asks for an admin. A same-origin move keeps linked accounts.
+ * route asks for an admin. A same-origin move keeps linked accounts, unless it
+ * also changes the OAuth scopes (2026-12-29 amendment: a vendor's new version, such
+ * as Atlassian's /v2/mcp): tokens granted for the old scopes are then as useless as
+ * on a new origin, so sign-in starts over the same way.
  */
-export async function changeConnectorUrl(actor: Actor, idOrSlug: string, url: string) {
+export async function changeConnectorUrl(actor: Actor, idOrSlug: string, url: string, scopes?: string[]) {
   if (actor.agent) throw new AuthoringError('forbidden', 400, 'an AI tool cannot change a connector')
   const connector = await loadForActor(actor, idOrSlug)
   if (connector.status !== 'enabled' && connector.status !== 'disabled') {
     throw new AuthoringError('invalid_state', 409, `this connector is ${connector.status.replace('_', ' ')}; only a reviewed one changes its URL this way`)
   }
   if (connector.url === url) throw new AuthoringError('unchanged', 409, 'that is already this connector’s URL')
+  if (scopes && connector.authType !== 'oauth') throw new AuthoringError('invalid_request', 400, 'only a connector members sign in to has scopes to change')
   const { organizationId } = actor
   const originMoved = movesOrigin(connector.url, url)
+  const before = new Set(connector.scopes)
+  const after = new Set(scopes ?? connector.scopes)
+  const scopesChanged = before.size !== after.size || [...after].some((s) => !before.has(s))
+  const nextScopes = scopesChanged ? [...after] : connector.scopes
+  const signInMoved = originMoved || scopesChanged
   const app = await prisma.upstreamOAuthApp.findUnique({ where: { organizationId_mcpServerId: { organizationId, mcpServerId: connector.slug } } })
   // Provider calls, so outside the transaction, and before the swap so no token reaches the new url. A lost race below costs a relink, never a leak.
-  const linkedAccountsRevoked = originMoved && app ? await revokeLinkedAccounts({ organizationId, appId: app.id }, 'connector_moved', actor) : 0
-  // An automatically registered app belongs to the old provider; an admin's own app may still apply.
-  const oauthAppRemoved = originMoved && (app?.source === 'dcr' || app?.source === 'cimd')
+  const linkedAccountsRevoked = signInMoved && app ? await revokeLinkedAccounts({ organizationId, appId: app.id }, 'connector_moved', actor) : 0
+  // An automatically registered app belongs to the old provider (a new version may sit behind another authorization server); an admin's own app may still apply.
+  const oauthAppRemoved = signInMoved && (app?.source === 'dcr' || app?.source === 'cimd')
   const now = new Date()
   const { reviewRequest, report } = await prisma.$transaction(async (tx) => {
-    const moved = await tx.mcpServer.updateMany({ where: { id: connector.id, url: connector.url, status: connector.status }, data: { url } })
+    const moved = await tx.mcpServer.updateMany({ where: { id: connector.id, url: connector.url, status: connector.status }, data: { url, scopes: nextScopes } })
     if (moved.count !== 1) throw new AuthoringError('invalid_state', 409, 'connector changed while changing its URL')
     if (app) {
-      if (originMoved) {
+      if (signInMoved) {
         // A link that began or finished during the revocation above was for the old server.
         await tx.upstreamLinkState.deleteMany({ where: { appId: app.id } })
         await tx.linkedAccount.deleteMany({ where: { appId: app.id } })
       }
       if (oauthAppRemoved) await tx.upstreamOAuthApp.delete({ where: { id: app.id } })
       // A cached org token was minted for the old url: never replay it to a new one.
-      else await tx.upstreamOAuthApp.update({ where: { id: app.id }, data: { accessTokenCiphertext: null, accessTokenExpiresAt: null, ...(originMoved ? { lockdownConfirmed: [] } : {}) } })
+      else await tx.upstreamOAuthApp.update({ where: { id: app.id }, data: { accessTokenCiphertext: null, accessTokenExpiresAt: null, ...(scopesChanged ? { scopes: nextScopes } : {}), ...(signInMoved ? { lockdownConfirmed: [] } : {}) } })
     }
     // Read inside the transaction, so the frozen record shows the sign-in the new url really has.
-    const report = await connectorRiskReport({ ...connector, url }, tx)
+    const report = await connectorRiskReport({ ...connector, url, scopes: nextScopes }, tx)
     const reviewRequest = await tx.reviewRequest.create({
       data: {
         organizationId,
@@ -399,7 +408,7 @@ export async function changeConnectorUrl(actor: Actor, idOrSlug: string, url: st
         submittedByMemberId: actor.memberId,
         decidedByMemberId: actor.memberId,
         decidedAt: now,
-        decisionNote: `URL changed from ${connector.url} to ${url}`,
+        decisionNote: `URL changed from ${connector.url} to ${url}${scopesChanged ? `; scopes from ${connector.scopes.join(' ') || '(provider default)'} to ${nextScopes.join(' ') || '(provider default)'}` : ''}`,
         riskReport: report as unknown as Prisma.InputJsonValue,
       },
     })
@@ -415,10 +424,10 @@ export async function changeConnectorUrl(actor: Actor, idOrSlug: string, url: st
     action: 'connector.url_change',
     targetType: 'mcp_server',
     targetId: connector.slug,
-    metadata: { from: connector.url, to: url, originMoved, linkedAccountsRevoked, oauthAppRemoved, reviewRequestId: reviewRequest.id },
+    metadata: { from: connector.url, to: url, originMoved, scopesChanged, linkedAccountsRevoked, oauthAppRemoved, reviewRequestId: reviewRequest.id },
   })
   return {
-    connector: { ...connector, url },
+    connector: { ...connector, url, scopes: nextScopes },
     reviewRequest,
     linkedAccountsRevoked,
     oauthAppRemoved,
