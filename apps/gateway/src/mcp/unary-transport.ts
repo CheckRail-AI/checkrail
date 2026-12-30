@@ -73,11 +73,13 @@ export class UnaryHttpTransport implements Transport {
   private readonly maxResponseBytes: number
   private dispatcher?: Agent
   private closed = false
+  /** Given by a server that keeps sessions (Hugging Face), which then refuses every call without it. */
+  sessionId?: string
   private readonly inFlight = new Set<AbortController>()
 
   constructor(
     private readonly url: string,
-    private readonly headers: Record<string, string> = {},
+    private headers: Record<string, string> = {},
     pinnedAddress?: PinnedAddress,
     options: UnaryHttpTransportOptions = {},
   ) {
@@ -99,8 +101,28 @@ export class UnaryHttpTransport implements Transport {
     this.inFlight.clear()
     const dispatcher = this.dispatcher
     this.dispatcher = undefined
-    if (dispatcher) await dispatcher.destroy().catch(() => {})
+    // One session per request here, so give it back. In the background: the caller already has its answer.
+    if (this.sessionId) void this.endSession(dispatcher)
+    else if (dispatcher) await dispatcher.destroy().catch(() => {})
     this.onclose?.()
+  }
+
+  /** A server may refuse this (405) or be gone: nothing depends on it. */
+  private async endSession(dispatcher?: Agent): Promise<void> {
+    try {
+      const res = await undiciFetch(this.url, {
+        method: 'DELETE',
+        headers: this.headers,
+        redirect: 'manual',
+        dispatcher,
+        signal: AbortSignal.timeout(5_000),
+      })
+      await res.body?.cancel()
+    } catch {
+      // Best effort.
+    } finally {
+      await dispatcher?.destroy().catch(() => {})
+    }
   }
 
   timeoutMsFor(message: JSONRPCMessage): number {
@@ -126,6 +148,11 @@ export class UnaryHttpTransport implements Transport {
         dispatcher: this.dispatcher,
         signal,
       })
+      const sessionId = 'method' in message && message.method === 'initialize' && res.ok && res.headers.get('mcp-session-id')
+      if (sessionId) {
+        this.sessionId = sessionId
+        this.headers = { ...this.headers, 'mcp-session-id': sessionId }
+      }
       if (isNotification || res.status === 202) {
         await res.body?.cancel().catch(() => {})
         return
