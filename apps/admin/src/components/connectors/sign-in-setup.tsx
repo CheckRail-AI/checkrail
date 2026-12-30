@@ -274,7 +274,8 @@ const PROVIDERS: {
 ]
 
 export function lockInFor(url: string, slug: string) {
-  return PROVIDERS.find((p) => p.match.test(url) || p.match.test(slug))
+  // The URL decides; an id is free text, and a Slack copy called slack-github is still Slack.
+  return PROVIDERS.find((p) => p.match.test(url)) ?? PROVIDERS.find((p) => p.match.test(slug))
 }
 
 /** Where to turn off a vendor's own connector, per hosted AI tool. Menu names move between vendor releases. */

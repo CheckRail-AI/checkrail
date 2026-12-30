@@ -92,7 +92,7 @@ export default function SignupPage() {
           <CheckRailLogo variant="stacked" size={110} />
           <CardTitle className="mt-2 font-heading text-2xl font-bold tracking-tight">Create your account</CardTitle>
           <CardDescription className="text-center">
-            Free for up to 5 people, with a 30-day trial for your whole team. Joining your company&apos;s existing
+            Free for up to 5 people, with a 7-day trial for your whole team. Joining your company&apos;s existing
             organization? Ask its admin for an invite instead.
           </CardDescription>
         </CardHeader>

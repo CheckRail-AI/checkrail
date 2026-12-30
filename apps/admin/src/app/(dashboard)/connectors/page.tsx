@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Plug, Plus } from 'lucide-react'
 import { ConnectorStatusBadge } from '@/components/connectors/status'
-import { SIGN_IN, hostOf, type CatalogConnector, type Connector, type DeviceOnlyServer, type TeamRef } from '@/components/connectors/types'
+import { SIGN_IN, entryOf, hostOf, type CatalogConnector, type Connector, type DeviceOnlyServer, type TeamRef } from '@/components/connectors/types'
 import { VendorLogo } from '@/components/connectors/vendor-logo'
 import { apiFetch } from '@/lib/api'
 import { useSession } from '@/lib/session'
@@ -166,7 +166,7 @@ export default function ConnectorsPage() {
     .sort((a, b) => (b.calls ?? -1) - (a.calls ?? -1) || a.name.localeCompare(b.name))
   const pages = Math.max(1, Math.ceil(shown.length / PAGE))
   const current = Math.min(page, pages - 1)
-  const added = new Set(data?.connectors.map((c) => c.slug) ?? [])
+  const added = new Set(data?.connectors.map((c) => entryOf(c, catalog)?.slug) ?? [])
   // A taste of the Marketplace: one-click entries first, the rest one link away.
   const notAdded = catalog.filter((t) => !t.unavailable && !added.has(t.slug))
   const directory = [...notAdded.filter((t) => t.signIn === 'dcr'), ...notAdded.filter((t) => t.signIn !== 'dcr')].slice(0, 7)

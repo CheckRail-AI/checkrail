@@ -40,7 +40,7 @@ export const STEPS: {
     minutes: 5,
     href: '/settings/domains',
     cta: 'Open domain settings',
-    why: 'Proves your organization owns its domain so nobody else can start a second organization for it, and unlocks SSO. Unverified domains lapse after your 30-day trial.',
+    why: 'Proves your organization owns its domain so nobody else can start a second organization for it, and unlocks SSO. Unverified domains lapse after 30 days.',
     doneWhen: 'Ticks when the DNS TXT record is verified.',
   },
   {

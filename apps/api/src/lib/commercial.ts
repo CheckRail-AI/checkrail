@@ -1,7 +1,8 @@
 import type { Prisma, PrismaClient } from '../generated/client.js'
 import type { OrgCommercialStatus, OrganizationCommercial, PlanTier } from '../generated/client.js'
 
-export const TRIAL_DAYS = 30
+/** The Terms (checkrail.ai/terms, clause 4.2) and the pricing page state this. */
+export const TRIAL_DAYS = 7
 /** Payment failure (set by the Stripe webhook). */
 export const GRACE_DAYS = 7
 /** An org over its seat limit with no subscription, e.g. an unpaid trial that became Free. */
