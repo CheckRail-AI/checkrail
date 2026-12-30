@@ -51,6 +51,7 @@ function classify(
   error: unknown,
   host: string,
   authType: ConnectorRow['authType'] = 'oauth',
+  step = 'the connection',
 ): Extract<ConnectorTestResult, { status: 'error' }> {
   if (error instanceof UpstreamHttpError && (error.status === 401 || error.status === 403)) {
     const hint =
@@ -66,7 +67,7 @@ function classify(
     }
   }
   if (error instanceof Error && error.message === 'timeout') {
-    return { status: 'error', code: 'timeout', message: `${host} did not answer within ${TEST_TIMEOUT_MS / 1000} seconds.` }
+    return { status: 'error', code: 'timeout', message: `${host} did not answer ${step} within ${TEST_TIMEOUT_MS / 1000} seconds.` }
   }
   if (error instanceof UpstreamUrlBlockedError) {
     return { status: 'error', code: 'unreachable', message: `${host} is not a public address CheckRail may call.` }
@@ -120,10 +121,12 @@ export async function testConnector(row: ConnectorRow, deps: ConnectorTestDeps):
     upstream = { ...upstream, headers: { ...upstream.headers, ...authHeaders } }
   }
   let tools: AdvertisedTool[] = []
+  let step = 'the connection'
   let client: Awaited<ReturnType<ConnectorTestDeps['connect']>> | undefined
   try {
     // At the full address: the admin reviews, and writes tool rules for, every tool an app can reach.
     client = await connectWithin(deps.connect(withApprovals(upstream)), TEST_TIMEOUT_MS, 'timeout')
+    step = 'the list of tools'
     let cursor: string | undefined
     for (let page = 0; page < MAX_PAGES; page++) {
       const result = await withTimeout(client.listTools(cursor ? { cursor } : undefined), TEST_TIMEOUT_MS)
@@ -133,7 +136,7 @@ export async function testConnector(row: ConnectorRow, deps: ConnectorTestDeps):
       if (!cursor) break
     }
   } catch (error) {
-    return classify(error, host, row.authType)
+    return classify(error, host, row.authType, step)
   } finally {
     // The transport holds the upstream session and its sockets. A connect that times out has no
     // client here yet; connectWithin closes it if it connects later.
