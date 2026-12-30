@@ -6,6 +6,8 @@ import { prisma } from '../db.js'
 import { env } from '../env.js'
 import { driftCountFromPayload } from '../inventory/helpers.js'
 import { assertCanRegisterDevice, assertSyncAllowed, CommercialError } from '../lib/commercial.js'
+import { isOlder } from '../lib/updates.js'
+import { apiVersion } from '../lib/version.js'
 import { memberToolPolicy } from '@checkrail-ai/mcp-governance/policy-store'
 import { serversWithDenyRules } from '@checkrail-ai/mcp-governance'
 import { loadMemberSyncState } from '../sync/member-sync.js'
@@ -42,6 +44,7 @@ devices.get('/v1/devices', requireMember(), requireProductRole('admin'), async (
         hostname: d.hostname,
         os: d.os,
         agentVersion: d.agentVersion,
+        agentOutdated: isOlder(d.agentVersion, apiVersion.version),
         lastSeenAt: d.lastSeenAt,
         consentAt: d.consentAt,
         revokedAt: d.revokedAt,
@@ -59,7 +62,7 @@ devices.get('/v1/devices', requireMember(), requireProductRole('admin'), async (
     }),
   )
 
-  return c.json({ devices })
+  return c.json({ devices, serverVersion: apiVersion.version })
 })
 
 devices.get('/v1/devices/:id', requireMember(), requireProductRole('admin'), async (c) => {
@@ -79,6 +82,7 @@ devices.get('/v1/devices/:id', requireMember(), requireProductRole('admin'), asy
   return c.json({
     device: {
       ...device,
+      agentOutdated: isOlder(device.agentVersion, apiVersion.version),
       member: member
         ? { id: member.id, email: member.user.email, name: member.user.name }
         : null,
@@ -185,7 +189,8 @@ devices.post('/v1/devices/me/heartbeat', requireDevice(), async (c) => {
       ...(parsed.data.agentVersion ? { agentVersion: parsed.data.agentVersion } : {}),
     },
   })
-  return c.json({ ok: true })
+  // The agent shares the server's release number, so this is how it learns that it is outdated.
+  return c.json({ ok: true, serverVersion: apiVersion.version })
 })
 
 const inventorySchema = z.object({

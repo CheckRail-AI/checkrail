@@ -29,6 +29,11 @@ function compare(a: string, b: string): number {
   return x[0]! - y[0]! || x[1]! - y[1]! || x[2]! - y[2]!
 }
 
+/** False when either side is not a plain x.y.z: we never call a build we cannot place outdated. */
+export function isOlder(version: string, than: string | null): boolean {
+  return Boolean(than && parts(version) && parts(than) && compare(version, than) < 0)
+}
+
 /** GitHub's list, reduced to what we show. The URL is ours, not the response's. */
 export function parseReleases(json: unknown): Release[] {
   return releasesSchema

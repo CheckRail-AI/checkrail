@@ -52,6 +52,13 @@ pub struct SyncStatus {
     pub revoked: bool,
 }
 
+/// A downloaded update, waiting for the agent to stop.
+#[derive(Clone)]
+pub struct AgentUpdate {
+    pub version: String,
+    pub asks_admin: bool,
+}
+
 #[derive(Default)]
 pub struct Agent {
     pub api_url: String,
@@ -60,6 +67,11 @@ pub struct Agent {
     pub access: Option<AccessToken>,
     pub device_id: Option<String>,
     pub sync: SyncStatus,
+    /// Release of the server, from the last heartbeat.
+    pub server_version: Option<String>,
+    /// This build can update itself (see `update.rs`).
+    pub self_updating: bool,
+    pub update_ready: Option<AgentUpdate>,
     /// Bumped on login/logout; running poll loops exit when it changes.
     pub generation: u64,
 }
@@ -109,6 +121,7 @@ pub struct AppState {
     pub engine: EngineSupervisor,
     pub local_proxy: ProxyManager,
     pub device_tunnel: TunnelManager,
+    pub updates: crate::update::Updates,
 }
 
 impl AppState {
@@ -129,6 +142,7 @@ impl AppState {
             engine: EngineSupervisor::new(),
             local_proxy: ProxyManager::new(http.clone()),
             device_tunnel: TunnelManager::new(),
+            updates: Default::default(),
         }
     }
 }
@@ -159,6 +173,27 @@ pub struct StatusDto {
     pub pending_secrets: Vec<String>,
     pub access_revoked: bool,
     pub agent_version: String,
+    pub update: Option<UpdateDto>,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateDto {
+    pub version: String,
+    pub state: UpdateState,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum UpdateState {
+    /// Someone else sends out this build; the agent can only say so.
+    Notice,
+    /// This build updates itself, but has not downloaded the update yet.
+    Waiting,
+    /// Downloaded; installs when the agent stops.
+    Ready,
+    /// Downloaded; installing needs an administrator, so only on request.
+    ReadyAsksAdmin,
 }
 
 #[derive(Serialize, Clone)]
@@ -171,6 +206,18 @@ pub enum View {
 }
 
 impl Agent {
+    fn update(&self) -> Option<UpdateDto> {
+        if let Some(ready) = &self.update_ready {
+            return Some(UpdateDto {
+                version: ready.version.clone(),
+                state: if ready.asks_admin { UpdateState::ReadyAsksAdmin } else { UpdateState::Ready },
+            });
+        }
+        let version = self.server_version.clone().filter(|v| crate::update::is_newer(v, AGENT_VERSION))?;
+        let state = if self.self_updating { UpdateState::Waiting } else { UpdateState::Notice };
+        Some(UpdateDto { version, state })
+    }
+
     pub fn view(&self) -> View {
         let Some(org_slug) = &self.org_slug else {
             return View::Login;
@@ -197,6 +244,7 @@ impl Agent {
                     pending_secrets: self.sync.pending_secrets.clone(),
                     access_revoked: self.sync.revoked,
                     agent_version: AGENT_VERSION.into(),
+                    update: self.update(),
                 };
                 if !self.sync.pending_secrets.is_empty() {
                     return View::Secrets {
@@ -300,6 +348,24 @@ pub fn store_token_pair(agent: &mut Agent, org_slug: &str, pair: &api_client::To
 mod tests {
     use super::*;
 
+    #[test]
+    fn update_shown_only_when_the_server_is_newer() {
+        let mut agent = Agent::default();
+        assert_eq!(agent.update(), None, "an older server sends no version");
+        agent.server_version = Some(AGENT_VERSION.into());
+        assert_eq!(agent.update(), None);
+
+        let shown = |agent: &Agent| agent.update().map(|u| (u.version, u.state));
+        agent.server_version = Some("999.0.0".into());
+        assert_eq!(shown(&agent), Some(("999.0.0".into(), UpdateState::Notice)));
+        agent.self_updating = true;
+        assert_eq!(shown(&agent), Some(("999.0.0".into(), UpdateState::Waiting)));
+        agent.update_ready = Some(AgentUpdate { version: "998.0.0".into(), asks_admin: false });
+        assert_eq!(shown(&agent), Some(("998.0.0".into(), UpdateState::Ready)));
+        agent.update_ready = Some(AgentUpdate { version: "998.0.0".into(), asks_admin: true });
+        assert_eq!(shown(&agent), Some(("998.0.0".into(), UpdateState::ReadyAsksAdmin)));
+    }
+
     #[tokio::test]
     async fn missing_refresh_token_returns_signed_out_not_revoked() {
         crate::keychain::use_shared_mock_store();
@@ -343,6 +409,19 @@ mod tests {
             }
         });
         (url, hits)
+    }
+
+    #[tokio::test]
+    async fn heartbeat_reads_the_server_version_and_survives_servers_without_one() {
+        for (body, expected) in [
+            (r#"{"ok":true,"serverVersion":"0.3.0"}"#, Some("0.3.0")),
+            (r#"{"ok":true}"#, None),
+            ("not json", None),
+        ] {
+            let (url, _) = mock_token_endpoint("200 OK", body).await;
+            let version = api_client::heartbeat(&reqwest::Client::new(), &url, "at", AGENT_VERSION).await;
+            assert_eq!(version.unwrap().as_deref(), expected);
+        }
     }
 
     async fn expired_session(state: &AppState, org: &str, api_url: String) {
