@@ -90,6 +90,8 @@ export class UnaryHttpTransport implements Transport {
   private readonly maxResponseBytes: number
   private dispatcher?: Agent
   private closed = false
+  /** Given by a server that keeps sessions (Hugging Face), which then refuses every call without it. */
+  sessionId?: string
   private readonly inFlight = new Set<AbortController>()
 
   constructor(
@@ -116,8 +118,28 @@ export class UnaryHttpTransport implements Transport {
     this.inFlight.clear()
     const dispatcher = this.dispatcher
     this.dispatcher = undefined
-    if (dispatcher) await dispatcher.destroy().catch(() => {})
+    // One session per request here, so give it back. In the background: the caller already has its answer.
+    if (this.sessionId) void this.endSession(this.sessionId, dispatcher)
+    else if (dispatcher) await dispatcher.destroy().catch(() => {})
     this.onclose?.()
+  }
+
+  /** A server may refuse this (405) or be gone: nothing depends on it. */
+  private async endSession(sessionId: string, dispatcher?: Agent): Promise<void> {
+    try {
+      const res = await undiciFetch(this.url, {
+        method: 'DELETE',
+        headers: { 'mcp-session-id': sessionId, ...this.headers },
+        redirect: 'manual',
+        dispatcher,
+        signal: AbortSignal.timeout(5_000),
+      })
+      await res.body?.cancel()
+    } catch {
+      // Best effort.
+    } finally {
+      await dispatcher?.destroy().catch(() => {})
+    }
   }
 
   timeoutMsFor(message: JSONRPCMessage): number {
@@ -137,12 +159,13 @@ export class UnaryHttpTransport implements Transport {
     try {
       const res = await undiciFetch(this.url, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...modernHeaders(message), ...headersOf(options), ...this.headers },
+        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...modernHeaders(message), ...(this.sessionId ? { 'mcp-session-id': this.sessionId } : {}), ...headersOf(options), ...this.headers },
         body: JSON.stringify(message),
         redirect: 'manual',
         dispatcher: this.dispatcher,
         signal,
       })
+      if ('method' in message && message.method === 'initialize' && res.ok) this.sessionId = res.headers.get('mcp-session-id') ?? undefined
       if (isNotification || res.status === 202) {
         await res.body?.cancel().catch(() => {})
         return

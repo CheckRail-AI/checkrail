@@ -289,3 +289,35 @@ test('connector test route: valid calls are limited per org, so one org cannot u
     jwksServer.close()
   }
 })
+
+test('UnaryHttpTransport: a server that keeps sessions (Hugging Face) gets its session id back on every call, and at the end', async () => {
+  const http = await import('node:http')
+  const { UnaryHttpTransport } = await import('../src/mcp/unary-transport.js')
+  let ended: (id: unknown) => void
+  const end = new Promise<unknown>((resolve) => (ended = resolve))
+  const server = http.createServer(async (req, res) => {
+    const id = req.headers['mcp-session-id']
+    if (req.method === 'DELETE') {
+      res.writeHead(200).end()
+      return ended(id)
+    }
+    let raw = ''
+    for await (const chunk of req) raw += chunk
+    const first = (JSON.parse(raw) as { method: string }).method === 'initialize'
+    if (!first && id !== 's-1') return void res.writeHead(400, { 'content-type': 'application/json' }).end('{"jsonrpc":"2.0","id":2,"error":{"code":-32600,"message":"Session ID required"}}')
+    res.writeHead(200, { 'content-type': 'application/json', ...(first ? { 'mcp-session-id': 's-1' } : {}) }).end('{"jsonrpc":"2.0","id":2,"result":{}}')
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  try {
+    const transport = new UnaryHttpTransport(`http://127.0.0.1:${(server.address() as { port: number }).port}/mcp`)
+    const received: object[] = []
+    transport.onmessage = (m) => received.push(m)
+    await transport.send({ jsonrpc: '2.0', id: 1, method: 'initialize' })
+    await transport.send({ jsonrpc: '2.0', id: 2, method: 'tools/list' })
+    assert.ok(received.length === 2 && received.every((m) => 'result' in m), JSON.stringify(received))
+    await transport.close()
+    assert.equal(await end, 's-1')
+  } finally {
+    server.close()
+  }
+})
