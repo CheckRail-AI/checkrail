@@ -92,6 +92,8 @@ export function buildApp(): Hono {
       origin: env.adminOrigin,
       credentials: true,
       allowHeaders: ['Content-Type', 'Authorization'],
+      // Every admin call is preflighted; without this browsers ask again after 5 s. 2 h is Chrome's cap.
+      maxAge: 7200,
     }),
   )
 
