@@ -10,13 +10,11 @@ import type { AnalyticsWindow } from './types.js'
  */
 export async function getActivityViews(organizationId: string, window: AnalyticsWindow) {
   const range = { organizationId, startedAt: { gte: window.from, lte: window.to } }
-  const [byStatus, byTool, toolMembers, byMember, memberClients, serverMembers, notApproved, activeMembers, connectors] = await Promise.all([
-    prisma.invocationEvent.groupBy({ by: ['status'], where: range, _count: { _all: true } }),
+  const [byTool, toolMembers, byMember, memberClients, notApproved, activeMembers, connectors] = await Promise.all([
     prisma.invocationEvent.groupBy({ by: ['mcpServerId', 'toolName', 'status'], where: range, _count: { _all: true } }),
     prisma.invocationEvent.groupBy({ by: ['mcpServerId', 'toolName', 'memberId'], where: range }),
     prisma.invocationEvent.groupBy({ by: ['memberId', 'status'], where: range, _count: { _all: true } }),
     prisma.invocationEvent.groupBy({ by: ['memberId', 'oauthClientId', 'clientTarget'], where: range }),
-    prisma.invocationEvent.groupBy({ by: ['mcpServerId', 'memberId'], where: range }),
     prisma.auditLog.count({ where: { organizationId, action: 'agent_client.refused', createdAt: { gte: window.from, lte: window.to } } }),
     prisma.member.findMany({
       where: { organizationId, active: true },
@@ -65,7 +63,7 @@ export async function getActivityViews(organizationId: string, window: Analytics
   }
 
   // Unused: each enabled connector's access grant whose Members made no call to it in the window.
-  const used = new Set(serverMembers.map((r) => `${r.mcpServerId}/${r.memberId}`))
+  const used = new Set(toolMembers.map((r) => `${r.mcpServerId}/${r.memberId}`))
   const unused: { slug: string; name: string; target: string; members: number }[] = []
   for (const c of connectors) {
     for (const a of c.access) {
@@ -82,9 +80,9 @@ export async function getActivityViews(organizationId: string, window: Analytics
 
   return {
     tiles: {
-      calls: byStatus.reduce((n, r) => n + r._count._all, 0),
-      denied: count(byStatus, 'denied'),
-      notLinked: count(byStatus, 'not_linked'),
+      calls: byMember.reduce((n, r) => n + r._count._all, 0),
+      denied: count(byMember, 'denied'),
+      notLinked: count(byMember, 'not_linked'),
       notApproved,
       activeMembers: new Set(byMember.map((r) => r.memberId)).size,
       members: activeMembers.length,

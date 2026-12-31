@@ -32,35 +32,41 @@ devices.get('/v1/devices', requireMember(), requireProductRole('admin'), async (
   })
   const memberById = new Map(members.map((m) => [m.id, m]))
 
-  const devices = await Promise.all(
-    rows.map(async (d) => {
-      const latestSnapshot = await prisma.deviceInventorySnapshot.findFirst({
-        where: { deviceId: d.id },
-        orderBy: { capturedAt: 'desc' },
-        select: { payload: true, capturedAt: true },
-      })
-      return {
-        id: d.id,
-        hostname: d.hostname,
-        os: d.os,
-        agentVersion: d.agentVersion,
-        agentOutdated: isOlder(d.agentVersion, apiVersion.version),
-        lastSeenAt: d.lastSeenAt,
-        consentAt: d.consentAt,
-        revokedAt: d.revokedAt,
-        createdAt: d.createdAt,
-        driftCount: latestSnapshot?.payload ? driftCountFromPayload(latestSnapshot.payload) : 0,
-        inventoryCapturedAt: latestSnapshot?.capturedAt ?? null,
-        member: memberById.get(d.memberId)
-          ? {
-              id: d.memberId,
-              email: memberById.get(d.memberId)!.user.email,
-              name: memberById.get(d.memberId)!.user.name,
-            }
-          : { id: d.memberId, email: null, name: null },
-      }
-    }),
-  )
+  // Each Device's latest snapshot in one query, not one query per Device.
+  const snapshots = await prisma.$queryRaw<{ deviceId: string; payload: unknown; capturedAt: Date }[]>`
+    SELECT d.id AS "deviceId", s.payload, s."capturedAt"
+    FROM device d
+    CROSS JOIN LATERAL (
+      SELECT payload, "capturedAt" FROM "deviceInventorySnapshot"
+      WHERE "deviceId" = d.id ORDER BY "capturedAt" DESC LIMIT 1
+    ) s
+    WHERE d."organizationId" = ${ctx.organizationId}
+  `
+  const snapshotBy = new Map(snapshots.map((s) => [s.deviceId, s]))
+
+  const devices = rows.map((d) => {
+    const latestSnapshot = snapshotBy.get(d.id)
+    return {
+      id: d.id,
+      hostname: d.hostname,
+      os: d.os,
+      agentVersion: d.agentVersion,
+      agentOutdated: isOlder(d.agentVersion, apiVersion.version),
+      lastSeenAt: d.lastSeenAt,
+      consentAt: d.consentAt,
+      revokedAt: d.revokedAt,
+      createdAt: d.createdAt,
+      driftCount: latestSnapshot?.payload ? driftCountFromPayload(latestSnapshot.payload) : 0,
+      inventoryCapturedAt: latestSnapshot?.capturedAt ?? null,
+      member: memberById.get(d.memberId)
+        ? {
+            id: d.memberId,
+            email: memberById.get(d.memberId)!.user.email,
+            name: memberById.get(d.memberId)!.user.name,
+          }
+        : { id: d.memberId, email: null, name: null },
+    }
+  })
 
   return c.json({ devices, serverVersion: apiVersion.version })
 })

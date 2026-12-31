@@ -1,8 +1,9 @@
 'use client'
 
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
-import { apiFetch } from './api'
+import { apiFetch, prefetch } from './api'
 import { identifyUser } from './analytics'
+import { PAGE_DATA } from './page-data'
 import type { MeResponse, ProductRole } from './rbac'
 import { hasRole } from './rbac'
 
@@ -33,6 +34,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     void refresh()
+    // Ask for the page's data next to /v1/me, not after it. The API checks the role either way.
+    if (!window.location.search) prefetch(PAGE_DATA[window.location.pathname] ?? [])
   }, [refresh])
 
   const checkRole = useCallback(

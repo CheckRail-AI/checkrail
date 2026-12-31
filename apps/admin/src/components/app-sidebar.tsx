@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import {
@@ -31,9 +31,10 @@ import {
   UserRound,
   Users,
 } from 'lucide-react'
-import { apiFetch } from '@/lib/api'
+import { apiFetch, prefetch } from '@/lib/api'
 import { openConsentSettings, resetAnalytics, useAnalyticsEnabled } from '@/lib/analytics'
 import { authClient } from '@/lib/auth-client'
+import { PAGE_DATA } from '@/lib/page-data'
 import type { ProductRole } from '@/lib/rbac'
 import { useSession } from '@/lib/session'
 import { Sidebar, useSidebar } from '@/components/ui/sidebar'
@@ -118,12 +119,21 @@ function NavLink({ item, pathname, badge }: { item: NavItem; pathname: string; b
   const { setOpenMobile, state, isMobile } = useSidebar()
   // Collapsed, the label is hidden, so the link keeps its name (hovering the rail opens the sidebar).
   const collapsed = state === 'collapsed' && !isMobile
+  // Only a pointer that rests on the link: sweeping past the others must not load every page.
+  const pointed = useRef<ReturnType<typeof setTimeout>>(undefined)
   return (
     <Link
       href={item.href}
       aria-current={active ? 'page' : undefined}
       aria-label={collapsed ? item.label : undefined}
-      onClick={() => setOpenMobile(false)}
+      onPointerEnter={() => {
+        if (!active) pointed.current = setTimeout(() => prefetch(PAGE_DATA[item.href] ?? []), 75)
+      }}
+      onPointerLeave={() => clearTimeout(pointed.current)}
+      onClick={() => {
+        clearTimeout(pointed.current)
+        setOpenMobile(false)
+      }}
       className={
         'flex h-9 items-center gap-2.5 rounded-lg px-2.5 font-medium no-underline transition-colors group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0 ' +
         (active
