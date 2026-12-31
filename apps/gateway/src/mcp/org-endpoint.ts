@@ -19,7 +19,8 @@ import { brokeredToken } from '../upstream/broker.js'
 import { resolveOrgServers, type OrgServer, type UpstreamConfig } from '../upstream/resolve.js'
 import { normalizeMcpResponse } from './ingress.js'
 import { loadPinnedToolAnnotations, loadToolPolicy } from '@checkrail-ai/mcp-governance/policy-store'
-import { prisma } from '../db.js'
+import { orm } from '../db.js'
+import { catalogPinStore, policyStore } from '../governance.js'
 import {
   callAndRecord,
   catalogTools,
@@ -77,10 +78,10 @@ export function checkrailServer(authorization: string): OrgServer {
 
 /** Owners and org admins are product admins; editor and security are assigned (the API's resolveProductRoles). */
 export async function hasProductRole(memberId: string): Promise<boolean> {
-  const member = await prisma.member.findUnique({ where: { id: memberId }, select: { role: true } })
+  const member = await orm.Member.where({ id: memberId }).select('role').first()
   if (!member) return false
   if (member.role === 'owner' || member.role === 'admin') return true
-  return (await prisma.productRoleAssignment.count({ where: { memberId } })) > 0
+  return (await orm.ProductRoleAssignment.where({ memberId }).select('id').first()) !== null
 }
 
 export interface ListedTool {
@@ -812,8 +813,8 @@ export async function handleOrgEndpoint(
     .filter((s) => s.availability.kind !== 'unavailable' && s.upstream.id !== CHECKRAIL_SERVER_ID)
     .map((s) => s.upstream.id)
   const [policy, pinnedAnnotations, skills] = await Promise.all([
-    loadToolPolicy(prisma, { organizationId: principal.organizationId, memberId: principal.memberId, caller }),
-    loadPinnedToolAnnotations(prisma, principal.organizationId, pinnedServerIds),
+    loadToolPolicy(policyStore, { organizationId: principal.organizationId, memberId: principal.memberId, caller }),
+    loadPinnedToolAnnotations(catalogPinStore, principal.organizationId, pinnedServerIds),
     // Hosted Members on the aggregated endpoint only: the CheckRail Agent already installs the packs on a Device.
     serverId === null && !principal.deviceId && authorization ? loadAssignedSkills(principal.organizationId, resolved.skillPackRefs) : null,
   ])

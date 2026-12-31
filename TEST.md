@@ -184,7 +184,7 @@ npm -w @checkrail-ai/desktop run tauri dev
 ```bash
 npm test                              # packages — adapters, manifest, desktop-engine, inventory, governance
 npm -w @checkrail-ai/api test         # API tests (Postgres)
-npm -w @checkrail-ai/gateway test     # gateway
+npm -w @checkrail-ai/gateway test     # gateway (Postgres for test/database.test.ts)
 npm -w @checkrail-ai/connector-host test
 cd apps/desktop/src-tauri && cargo test
 ```
@@ -344,7 +344,7 @@ all `@acme.com`); reset your local dev Postgres volume (`docker compose down -v 
 
 ## Git hooks
 
-`npm install` points `core.hooksPath` at [`.githooks/`](.githooks/) (root `prepare` script). `pre-commit` needs no Postgres; `pre-push` does, because most API tests use it.
+`npm install` points `core.hooksPath` at [`.githooks/`](.githooks/) (root `prepare` script). `pre-commit` needs no Postgres; `pre-push` does, because most API tests and one gateway test file use it.
 
 | Hook | Runs | Time |
 |------|------|------|
@@ -353,7 +353,7 @@ all `@acme.com`); reset your local dev Postgres volume (`docker compose down -v 
 
 - Skip once: `git commit --no-verify` / `git push --no-verify`. CI runs the same checks, so skipping only defers the failure.
 - Pre-push API and gateway tests read `apps/api/.env` and `apps/gateway/.env`; copy each from its `.env.example` first.
-- Pre-push needs a migrated Postgres at `DATABASE_URL`: `docker compose up -d`, then `npm -w @checkrail-ai/api run db:deploy`. If the database refuses connections, the API tests fail and the push stops in about 15 seconds. A database that accepts connections but never answers takes about 2 minutes, because those tests wait for the timeout below.
+- Pre-push needs a migrated Postgres at `DATABASE_URL`: `docker compose up -d`, then `npm -w @checkrail-ai/api run db:deploy`. After a schema change, run `db:generate` in both `@checkrail-ai/api` (Prisma 7 client) and `@checkrail-ai/gateway` (Prisma 8 contract). If the database refuses connections, the API tests fail and the push stops in about 15 seconds. A database that accepts connections but never answers takes about 2 minutes, because those tests wait for the timeout below.
 - The API test script sets `--test-timeout=30000` and `--test-force-exit`, so a hung test fails and a server or socket left open cannot keep the push waiting. A leaked handle in a passing run is not reported.
 - A GUI git client that fails with `npm: command not found` is not loading your shell's Node (nvm/fnm). Commit from a terminal, or make Node available on the client's PATH.
 

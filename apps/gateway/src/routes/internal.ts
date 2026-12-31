@@ -1,7 +1,8 @@
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { recordToolCatalog } from '@checkrail-ai/mcp-governance/catalog-store'
-import { prisma } from '../db.js'
+import { orm } from '../db.js'
+import { catalogStore } from '../governance.js'
 import { env } from '../env.js'
 import { mcpJwks } from '../lib/mcp-token.js'
 import { verifyConnectorTestToken } from '../lib/internal-token.js'
@@ -39,14 +40,14 @@ internal.post(CONNECTOR_TEST_PATH, bodyLimit({ maxSize: 1024 }), async (c) => {
   }
   const orgVerdict = gatewayRateLimits.internalTestOrg.check(claims.org)
   if (!orgVerdict.allowed) return rateLimited(orgVerdict.retryAfterSec)
-  const row = await prisma.mcpServer.findUnique({ where: { organizationId_slug: { organizationId: claims.org, slug: claims.cid } } })
+  const row = await orm.McpServer.where({ organizationId: claims.org, slug: claims.cid }).first()
   if (!row || row.status === 'disabled') return c.json({ error: 'not_found' }, 404)
   const result = await testConnector(row, {
     token: (upstream) => brokeredToken(claims.org, claims.sub, upstream),
     connect: async (upstream) => (await connectUpstream(upstream, '', false)).client,
     record: async (tools, baseline) => {
       await recordToolCatalog(
-        prisma,
+        catalogStore,
         { organizationId: claims.org, mcpServerId: row.slug, proxyMode: 'cloud_gateway', tools: catalogTools(row.slug, tools) },
         { baseline },
       )

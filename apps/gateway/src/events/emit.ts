@@ -1,5 +1,5 @@
 import { API_KEY_CLIENT_ID } from '@checkrail-ai/mcp-governance/api-key'
-import { prisma } from '../db.js'
+import { orm } from '../db.js'
 
 export interface InvocationEventInput {
   mcpServerId: string
@@ -36,8 +36,8 @@ export async function emitInvocationEvents(
   events: InvocationEventInput[],
 ): Promise<void> {
   if (events.length === 0) return
-  await prisma.invocationEvent.createMany({
-    data: events.map((e) => ({
+  await orm.InvocationEvent.createAndCount(
+    events.map((e) => ({
       organizationId: ctx.organizationId,
       deviceId: ctx.deviceId,
       memberId: ctx.memberId,
@@ -58,5 +58,5 @@ export async function emitInvocationEvents(
       route: e.route ?? null,
       fallbackReason: e.fallbackReason ?? null,
     })),
-  })
+  )
 }

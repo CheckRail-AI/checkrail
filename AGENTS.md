@@ -286,7 +286,7 @@ Do not violate these without an ADR update:
 ## Code conventions
 
 - **TypeScript** ESM (`"type": "module"`), Node built-in test runner (`node --import tsx --test`), no Jest/Vitest unless the issue requires it.
-- **API**: Hono routes in `apps/api/src/routes/`, Prisma schema in `apps/api/prisma/schema.prisma`. Regenerate Better Auth tables: `npm -w @checkrail-ai/api run auth:generate`.
+- **API**: Hono routes in `apps/api/src/routes/`, Prisma schema in `apps/api/prisma/schema.prisma`. The API and every migration use Prisma 7; the gateway queries the same schema with Prisma 8 ([docs/migrations.md](./docs/migrations.md#two-prisma-versions)). Regenerate Better Auth tables: `npm -w @checkrail-ai/api run auth:generate`.
 - **Desktop**: Rust in `apps/desktop/src-tauri/src/`, React UI in `apps/desktop/src/`.
 - **Adapters**: implement `ClientTargetAdapter` from `@checkrail-ai/adapters-shared`; keep parse/render deterministic; use stable JSON serialization from `adapters-shared` where ordering matters.
 - **Naming**: use domain terms from [CONTEXT.md](./CONTEXT.md) in code comments, APIs, and UI copy (Member not Employee in backend models; Device not Endpoint in product code).

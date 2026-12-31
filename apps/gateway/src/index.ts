@@ -2,7 +2,7 @@ import { serve } from '@hono/node-server'
 import { WebSocketServer } from 'ws'
 import { buildApp } from './app.js'
 import { createShutdown } from './shutdown.js'
-import { prisma } from './db.js'
+import { db } from './db.js'
 import { env } from './env.js'
 import { verifyDeviceAccessToken } from './lib/tokens.js'
 import { verifyLiveDeviceSession } from './middleware/device.js'
@@ -24,7 +24,7 @@ const server = serve({ fetch: app.fetch, port: env.port }, (info) => {
 const wss = new WebSocketServer({ noServer: true, maxPayload: WS_MAX_PAYLOAD_BYTES })
 
 const { shutdown, isShuttingDown } = createShutdown(server, wss, (exitCode) => {
-  void prisma.$disconnect().finally(() => process.exit(exitCode))
+  void db.close().finally(() => process.exit(exitCode))
 })
 process.once('SIGTERM', shutdown)
 process.once('SIGINT', shutdown)

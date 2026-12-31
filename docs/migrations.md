@@ -20,6 +20,14 @@ release before it. **New gateway code can also run against the old schema** unti
 api finishes migrating, because nothing orders the deploys. If new gateway code needs a
 migration, merge the migration first and the gateway change in a later PR.
 
+## Two Prisma versions
+
+The api uses Prisma 7 and owns the schema and every migration. The gateway uses Prisma 8,
+which never migrates: `npm -w @checkrail-ai/gateway run db:generate` turns the same
+`schema.prisma` into the contract its client is typed against. After a schema change, run
+`db:generate` in both apps. Do not run Prisma 8's `db migrate`, `db update` or `db sign`
+against this database.
+
 ## The rule
 
 Check this when you write or review a migration (expand/contract):

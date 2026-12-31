@@ -16,8 +16,9 @@ import {
   type UpstreamTokens,
 } from '@checkrail-ai/credential-broker'
 import type { UpstreamAuth } from '@checkrail-ai/manifest-schema'
-import { prisma } from '../db.js'
+import { db, orm, textList } from '../db.js'
 import { env } from '../env.js'
+import { advisoryLock } from '../governance.js'
 
 /**
  * Credential broker, gateway half (ADR-0020):
@@ -273,95 +274,97 @@ export async function brokeredToken(
   return run
 }
 
-const accountSelect = {
-  id: true,
-  organizationId: true,
-  memberId: true,
-  appId: true,
-  accessTokenCiphertext: true,
-  refreshTokenCiphertext: true,
-  accessTokenExpiresAt: true,
-  lastUsedAt: true,
-} as const
+const ACCOUNT_FIELDS = [
+  'id',
+  'organizationId',
+  'memberId',
+  'appId',
+  'accessTokenCiphertext',
+  'refreshTokenCiphertext',
+  'accessTokenExpiresAt',
+  'lastUsedAt',
+] as const
 
-type DropAccountClient = Pick<typeof prisma, 'linkedAccount' | 'auditLog'>
+/** Longer than one provider token call (10 s) a lock holder may be waiting on; within the 30 s transaction. */
+const LOCK_TIMEOUT = '12s'
 
-async function dropAccountWith(db: DropAccountClient, account: LinkedAccountRow, reason: string): Promise<void> {
-  // A dead refresh token cannot be revoked anyway; delete it and audit, never with a value.
-  await db.linkedAccount.deleteMany({ where: { id: account.id } })
-  await db.auditLog.create({
-    data: {
-      organizationId: account.organizationId,
-      actorType: 'system',
-      action: 'linked_account.revoke',
-      targetType: 'linked_account',
-      targetId: account.id,
-      metadata: { memberId: account.memberId, reason, providerRevoked: false },
+type Orm = typeof orm
+
+/** `run` in a transaction holding the advisory lock for `key`. Everything in it goes through the `Orm` it gets. */
+const withLock = <T>(key: string, run: (tx: Orm) => Promise<T>): Promise<T> =>
+  db.transaction(
+    async (tx) => {
+      await tx.execute(tx.raw.sql`SELECT set_config('lock_timeout', ${LOCK_TIMEOUT}, true)`.affectedCount().build())
+      await advisoryLock(tx, key)
+      return run(tx.orm.public)
     },
+    { timeout: 30_000 },
+  )
+
+type AccountTokens = Parameters<BrokerDeps['saveTokens']>[1]
+type AppToken = Parameters<AppLockOps['saveAppToken']>[1]
+
+/** updateFirst answers null when the row is gone, where the tokens would be lost silently. */
+async function saveAccountTokens(o: Orm, id: string, data: AccountTokens): Promise<void> {
+  const saved = await o.LinkedAccount.where({ id }).select('id').updateFirst({ ...data, lastUsedAt: new Date() })
+  if (!saved) throw new Error('linked account no longer exists')
+}
+
+async function saveAppTokenWith(o: Orm, id: string, data: AppToken): Promise<void> {
+  const saved = await o.UpstreamOAuthApp.where({ id }).select('id').updateFirst(data)
+  if (!saved) throw new Error('OAuth app no longer exists')
+}
+
+const loadAppWhere = async (o: Orm, where: { id: string } | { organizationId: string; mcpServerId: string }): Promise<UpstreamAppRow | null> => {
+  const app = await o.UpstreamOAuthApp.where(where).first()
+  return app && { ...app, scopes: textList(app.scopes) }
+}
+
+async function dropAccountWith(o: Orm, account: LinkedAccountRow, reason: string): Promise<void> {
+  // A dead refresh token cannot be revoked anyway; delete it and audit, never with a value.
+  await o.LinkedAccount.where({ id: account.id }).deleteFirst()
+  await o.AuditLog.create({
+    organizationId: account.organizationId,
+    actorType: 'system',
+    action: 'linked_account.revoke',
+    targetType: 'linked_account',
+    targetId: account.id,
+    metadata: { memberId: account.memberId, reason, providerRevoked: false },
   })
 }
 
 export const brokerDeps: BrokerDeps = {
   kek: env.credentialKek,
   keyStore: {
-    load: async (organizationId) => (await prisma.orgDataKey.findUnique({ where: { organizationId } }))?.wrappedKey ?? null,
+    load: async (organizationId) => (await orm.OrgDataKey.where({ organizationId }).select('wrappedKey').first())?.wrappedKey ?? null,
     createIfAbsent: async (organizationId, wrapped) => {
-      await prisma.orgDataKey.createMany({ data: [{ organizationId, wrappedKey: new Uint8Array(wrapped) }], skipDuplicates: true })
+      await orm.OrgDataKey.createAndCount([{ organizationId, wrappedKey: new Uint8Array(wrapped) }], { onConflict: 'skip' })
     },
   },
   fetch: safeFetch,
-  loadApp: (organizationId, mcpServerId) =>
-    prisma.upstreamOAuthApp.findUnique({ where: { organizationId_mcpServerId: { organizationId, mcpServerId } } }),
-  loadAccount: (memberId, appId) =>
-    prisma.linkedAccount.findUnique({ where: { memberId_appId: { memberId, appId } }, select: accountSelect }),
+  loadApp: (organizationId, mcpServerId) => loadAppWhere(orm, { organizationId, mcpServerId }),
+  loadAccount: (memberId, appId) => orm.LinkedAccount.where({ memberId, appId }).select(...ACCOUNT_FIELDS).first(),
   // ponytail: holds a pooled connection for the length of one provider call (≤10 s).
   // All reads and writes inside the callback use `tx` so no second pool connection is acquired.
   // Upgrade path at scale: a refresh queue, or Redis locks.
   withAccountLock: (accountId, fn) =>
-    prisma.$transaction(
-      async (tx) => {
-        // Longer than one provider token call (10 s) a lock holder may be waiting on; within the 30 s transaction.
-        await tx.$executeRaw`SET LOCAL lock_timeout = '12s'`
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${accountId}))`
-        const fresh = await tx.linkedAccount.findUnique({ where: { id: accountId }, select: accountSelect })
-        return fn(fresh, {
-          saveTokens: async (id, data) => {
-            await tx.linkedAccount.update({ where: { id }, data: { ...data, lastUsedAt: new Date() } })
-          },
-          dropAccount: (account, reason) => dropAccountWith(tx, account, reason),
-        })
-      },
-      { timeout: 30_000, maxWait: 15_000 },
+    withLock(accountId, async (tx) =>
+      fn(await tx.LinkedAccount.where({ id: accountId }).select(...ACCOUNT_FIELDS).first(), {
+        saveTokens: (id, data) => saveAccountTokens(tx, id, data),
+        dropAccount: (account, reason) => dropAccountWith(tx, account, reason),
+      }),
     ),
-  saveTokens: async (accountId, data) => {
-    await prisma.linkedAccount.update({ where: { id: accountId }, data: { ...data, lastUsedAt: new Date() } })
-  },
-  dropAccount: (account, reason) => dropAccountWith(prisma, account, reason),
+  saveTokens: (accountId, data) => saveAccountTokens(orm, accountId, data),
+  dropAccount: (account, reason) => dropAccountWith(orm, account, reason),
   touch: async (accountId) => {
-    await prisma.linkedAccount.update({ where: { id: accountId }, data: { lastUsedAt: new Date() } })
+    await orm.LinkedAccount.where({ id: accountId }).select('id').updateFirst({ lastUsedAt: new Date() })
   },
   now: () => new Date(),
   withAppLock: (appId, fn) =>
-    prisma.$transaction(
-      async (tx) => {
-        // Longer than one provider token call (10 s) a lock holder may be waiting on; within the 30 s transaction.
-        await tx.$executeRaw`SET LOCAL lock_timeout = '12s'`
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`cc:${appId}`}))`
-        const fresh = await tx.upstreamOAuthApp.findUnique({ where: { id: appId } })
-        return fn(fresh, {
-          saveAppToken: async (id, data) => {
-            await tx.upstreamOAuthApp.update({ where: { id }, data })
-          },
-        })
-      },
-      { timeout: 30_000, maxWait: 15_000 },
+    withLock(`cc:${appId}`, async (tx) =>
+      fn(await loadAppWhere(tx, { id: appId }), { saveAppToken: (id, data) => saveAppTokenWith(tx, id, data) }),
     ),
-  saveAppToken: async (appId, data) => {
-    await prisma.upstreamOAuthApp.update({ where: { id: appId }, data })
-  },
+  saveAppToken: (appId, data) => saveAppTokenWith(orm, appId, data),
   loadConnectorHeaders: (organizationId, mcpServerId) =>
-    prisma.mcpServer.findUnique({
-      where: { organizationId_slug: { organizationId, slug: mcpServerId } },
-      select: { headersCiphertext: true },
-    }),
+    orm.McpServer.where({ organizationId, slug: mcpServerId }).select('headersCiphertext').first(),
 }

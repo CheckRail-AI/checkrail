@@ -1,5 +1,6 @@
 import { authenticateMemberApiKey, isMemberApiKey, type MemberApiKeyPrincipal } from '@checkrail-ai/mcp-governance/api-key'
-import { prisma } from '../db.js'
+import { orm } from '../db.js'
+import { apiKeyStore } from '../governance.js'
 import { env } from '../env.js'
 import {
   mcpJwks,
@@ -38,7 +39,7 @@ export interface OrgAuthDeps extends LiveDeviceSessionDeps {
     resource: string
     revokedAt: Date | null
     expiresAt: Date
-    member: { active: boolean }
+    member: { active: boolean } | null
     clientTarget?: string | null
     redirectUri?: string | null
   } | null>
@@ -119,7 +120,7 @@ export async function authenticateOrgRequest(
       grant.memberId !== claims.sub ||
       grant.oauthClientId !== claims.azp ||
       grant.resource !== target.resource ||
-      !grant.member.active
+      !grant.member?.active
     ) {
       return null
     }
@@ -149,28 +150,17 @@ export async function authenticateOrgRequest(
 }
 
 export const orgAuthDeps: OrgAuthDeps = {
-  loadApiKey: (token, organizationId) => authenticateMemberApiKey(prisma, token, organizationId),
+  loadApiKey: (token, organizationId) => authenticateMemberApiKey(apiKeyStore, token, organizationId),
   verifyAccessToken: (token, audience) =>
     verifyOrgAccessToken(token, mcpJwks(env.apiUrl), { issuer: env.mcpOauthIssuer!, audience }),
   verifyDeviceToken: (token) => verifyDeviceAccessToken(token) ?? expiredDeviceAccessToken(token),
   loadOrgId: async (slug) =>
-    (await prisma.organization.findUnique({ where: { slug }, select: { id: true } }))?.id ?? null,
+    (await orm.Organization.where({ slug }).select('id').first())?.id ?? null,
   loadGrant: (id) =>
-    prisma.mcpClientGrant.findUnique({
-      where: { id },
-      select: {
-        kind: true,
-        organizationId: true,
-        memberId: true,
-        oauthClientId: true,
-        resource: true,
-        revokedAt: true,
-        expiresAt: true,
-        clientTarget: true,
-        redirectUri: true,
-        member: { select: { active: true } },
-      },
-    }),
+    orm.McpClientGrant.where({ id })
+      .select('kind', 'organizationId', 'memberId', 'oauthClientId', 'resource', 'revokedAt', 'expiresAt', 'clientTarget', 'redirectUri')
+      .include('member', (m) => m.select('active'))
+      .first(),
   loadDeviceToken: defaultDeviceSessionDeps.loadDeviceToken,
   loadMember: defaultDeviceSessionDeps.loadMember,
   loadDevice: defaultDeviceSessionDeps.loadDevice,
@@ -240,17 +230,7 @@ export async function attributeDeviceCall(
 export const deviceAttributionDeps: DeviceAttributionDeps = {
   verify: (token) => verifyLoopbackClientToken(token, mcpJwks(env.apiUrl), { issuer: env.mcpOauthIssuer! }),
   loadGrant: (id) =>
-    prisma.mcpClientGrant.findUnique({
-      where: { id },
-      select: {
-        kind: true,
-        organizationId: true,
-        memberId: true,
-        deviceId: true,
-        oauthClientId: true,
-        resource: true,
-        revokedAt: true,
-        expiresAt: true,
-      },
-    }),
+    orm.McpClientGrant.where({ id })
+      .select('kind', 'organizationId', 'memberId', 'deviceId', 'oauthClientId', 'resource', 'revokedAt', 'expiresAt')
+      .first(),
 }
