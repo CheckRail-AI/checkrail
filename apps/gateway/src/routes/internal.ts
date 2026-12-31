@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { recordToolCatalog } from '@checkrail-ai/mcp-governance/catalog-store'
-import { orm } from '../db.js'
+import { CONNECTOR_FIELDS, orm } from '../db.js'
 import { catalogStore } from '../governance.js'
 import { env } from '../env.js'
 import { mcpJwks } from '../lib/mcp-token.js'
@@ -40,7 +40,7 @@ internal.post(CONNECTOR_TEST_PATH, bodyLimit({ maxSize: 1024 }), async (c) => {
   }
   const orgVerdict = gatewayRateLimits.internalTestOrg.check(claims.org)
   if (!orgVerdict.allowed) return rateLimited(orgVerdict.retryAfterSec)
-  const row = await orm.McpServer.where({ organizationId: claims.org, slug: claims.cid }).first()
+  const row = await orm.McpServer.where({ organizationId: claims.org, slug: claims.cid }).select(...CONNECTOR_FIELDS).first()
   if (!row || row.status === 'disabled') return c.json({ error: 'not_found' }, 404)
   const result = await testConnector(row, {
     token: (upstream) => brokeredToken(claims.org, claims.sub, upstream),

@@ -129,7 +129,7 @@ async function loadMemberSyncState(organizationId: string, memberId: string) {
   const assignments = await syncAssignments({ organizationId, teamIds })
 
   const versionIds = [...new Set(assignments.map((a) => a.bundleVersionId))]
-  const versions = await publishedVersions({ organizationId, versionIds })
+  const versions = versionIds.length > 0 ? await publishedVersions({ organizationId, versionIds }) : []
 
   // connectorRef resolves to enabled connectors only (ADR-0022): a disabled one drops out at
   // once, and switches off inline servers with its slug too.

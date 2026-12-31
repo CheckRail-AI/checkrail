@@ -73,14 +73,17 @@ before(async () => {
 })
 
 after(async () => {
-  for (const table of ['invocationEvent', 'auditLog', 'mcpToolCatalogEntry', 'mcpToolCatalogChange', 'orgDataKey', 'toolPolicyRule', 'agentClientAllowlistEntry']) {
-    await sql.query(`DELETE FROM "${table}" WHERE "organizationId" = $1`, [org])
+  try {
+    for (const table of ['invocationEvent', 'auditLog', 'mcpToolCatalogEntry', 'mcpToolCatalogChange', 'orgDataKey', 'toolPolicyRule', 'agentClientAllowlistEntry']) {
+      await sql.query(`DELETE FROM "${table}" WHERE "organizationId" = $1`, [org])
+    }
+    await sql.query('DELETE FROM "organization" WHERE id = $1', [org])
+    await sql.query('DELETE FROM "mcpOAuthClient" WHERE id = $1', [`mcp_${id}`])
+    await sql.query('DELETE FROM "user" WHERE id = ANY($1)', [[user, `other-${user}`]])
+  } finally {
+    await sql.end()
+    await db.close()
   }
-  await sql.query('DELETE FROM "organization" WHERE id = $1', [org])
-  await sql.query('DELETE FROM "mcpOAuthClient" WHERE id = $1', [`mcp_${id}`])
-  await sql.query('DELETE FROM "user" WHERE id = ANY($1)', [[user, `other-${user}`]])
-  await sql.end()
-  await db.close()
 })
 
 test('servers come from the Bundles and connector grants of the Member, with refs resolved', async () => {
@@ -136,8 +139,9 @@ test('a Member API key signs in while its Member is active, and its use is recor
   assert.equal(rows[0].at, '2020-01-02 03:04:05.678', 'stored in UTC, whatever the process time zone')
 
   await sql.query('UPDATE "member" SET active = false WHERE id = $1', [member])
-  assert.equal(await authenticateMemberApiKey(apiKeyStore, key, org), null)
+  const whileInactive = await authenticateMemberApiKey(apiKeyStore, key, org)
   await sql.query('UPDATE "member" SET active = true WHERE id = $1', [member])
+  assert.equal(whileInactive, null)
 })
 
 test('device sessions, grants, roles and seats read back what is stored', async () => {
