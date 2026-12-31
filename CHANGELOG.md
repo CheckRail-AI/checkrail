@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.1](https://github.com/CheckRail-AI/checkrail/compare/v0.3.0...v0.3.1) (2026-12-31)
+
+
+### Changed
+
+* **admin:** load page data with the session and trim slow list queries ([#78](https://github.com/CheckRail-AI/checkrail/issues/78)) ([3cff870](https://github.com/CheckRail-AI/checkrail/commit/3cff87084c7717eed33ee3fac348bc4ad233f37a))
+* **api:** cache CORS preflights and look the session up once per request ([#77](https://github.com/CheckRail-AI/checkrail/issues/77)) ([689b068](https://github.com/CheckRail-AI/checkrail/commit/689b0689d8ecf094f716490249bf8c7609696b44))
+
 ## [0.3.0](https://github.com/CheckRail-AI/checkrail/compare/v0.2.0...v0.3.0) (2026-12-30)
 
 
