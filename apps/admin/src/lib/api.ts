@@ -30,12 +30,12 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     prefetched.clear()
     return request<T>(path, init).finally(() => prefetched.clear())
   }
+  init.signal?.throwIfAborted()
   const early = prefetched.get(path)
   prefetched.delete(path)
   if (!early || Date.now() - early.at >= PREFETCH_TTL_MS) return request<T>(path, init)
-  const body = await early.body
-  init.signal?.throwIfAborted()
-  return body as T
+  // Aborted meanwhile: say so, whether the answer came or failed.
+  return early.body.finally(() => init.signal?.throwIfAborted()) as Promise<T>
 }
 
 async function request<T>(path: string, init: RequestInit): Promise<T> {

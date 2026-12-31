@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert'
 import { readFileSync } from 'node:fs'
-import { beforeEach, describe, it, mock } from 'node:test'
+import { afterEach, beforeEach, describe, it, mock } from 'node:test'
 import { apiFetch, prefetch } from '../src/lib/api.js'
 import { PAGE_DATA } from '../src/lib/page-data.js'
 
@@ -19,6 +19,8 @@ describe('prefetch', () => {
       return Response.json({ n: calls.length }, { status })
     })
   })
+
+  afterEach(() => mock.restoreAll())
 
   it('hands the answer to the next read, once', async () => {
     prefetch(['/v1/a'])
@@ -44,6 +46,13 @@ describe('prefetch', () => {
     status = 200
     prefetch(['/v1/a'])
     await assert.rejects(apiFetch('/v1/a', { signal: AbortSignal.abort() }), { name: 'AbortError' })
+    status = 500
+    now += 60_000
+    prefetch(['/v1/a'])
+    const ac = new AbortController()
+    const read = apiFetch('/v1/a', { signal: ac.signal })
+    ac.abort()
+    await assert.rejects(read, { name: 'AbortError' }, 'not the 500 behind it')
   })
 
   it('lists only paths their page asks for', () => {
