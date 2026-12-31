@@ -1,9 +1,9 @@
 name: notify-ops
 
 # Dispatches the private ops repo (repository variable OPS_DISPATCH_REPO, as
-# owner/name) when main or a version tag updates, so it builds production images
-# and signed cloud desktop binaries without any prod secrets, internal URLs or
-# ops repo names living in this public repo.
+# owner/name) without any prod secrets, internal URLs or ops repo names living in
+# this public repo. A push to main deploys the staging site. A version tag deploys
+# production and builds the signed cloud desktop binaries.
 # release.yml calls it with the tag of each release (a tag created by its
 # GITHUB_TOKEN starts no workflow); a tag pushed by hand triggers it directly.
 on:
@@ -69,7 +69,7 @@ jobs:
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Dispatch the production deploy on main push
+      - name: Dispatch the main push
         if: steps.check.outputs.enabled == 'true' && env.RELEASE_TAG == '' && github.ref == 'refs/heads/main'
         env:
           TOKEN: ${{ secrets.OPS_DISPATCH_TOKEN }}
@@ -84,7 +84,7 @@ jobs:
             "https://api.github.com/repos/${REPO}/dispatches" \
             -d "$(jq -nc --arg sha "$SHA" --arg ref "$REF" '{event_type:"checkrail-main-pushed",client_payload:{sha:$sha,ref:$ref}}')"
 
-      - name: Dispatch the signed desktop release on version tag
+      - name: Dispatch the release on version tag
         if: steps.check.outputs.enabled == 'true' && env.RELEASE_TAG != ''
         env:
           TOKEN: ${{ secrets.OPS_DISPATCH_TOKEN }}
