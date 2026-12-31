@@ -108,6 +108,8 @@ export async function loadProductRoles(member: { id: string; role: string }): Pr
 /** Requires a Better Auth session + active membership in the active org. */
 export function requireMember(): MiddlewareHandler {
   return async (c, next) => {
+    // Hono's '/x/*' also matches '/x', so a router guarding both would look the session up twice.
+    if (c.get('member')) return next()
     const result = await loadMemberContext(c)
     if ('error' in result) return c.json({ error: result.error }, result.status)
     c.set('member', result)
