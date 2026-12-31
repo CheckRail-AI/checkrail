@@ -222,11 +222,17 @@ admin.get('/v1/members', async (c) => {
       where: { organizationId: ctx.organizationId, revokedAt: null, expiresAt: { gt: new Date() } },
       select: { memberId: true, clientTarget: true, oauthClientId: true, oauthClient: { select: { clientName: true } } },
     }),
-    // "Last active": the Member's latest call through CheckRail.
-    prisma.invocationEvent.groupBy({ by: ['memberId'], where: { organizationId: ctx.organizationId }, _max: { startedAt: true } }),
+    // "Last active": the Member's latest call through CheckRail. One index lookup per Member; a groupBy reads every call.
+    prisma.$queryRaw<{ memberId: string; at: Date | null }[]>`
+      SELECT m.id AS "memberId",
+             (SELECT max(ie."startedAt") FROM "invocationEvent" ie
+              WHERE ie."organizationId" = m."organizationId" AND ie."memberId" = m.id) AS at
+      FROM member m WHERE m."organizationId" = ${ctx.organizationId}
+    `,
     prisma.mcpServer.findMany({ where: { organizationId: ctx.organizationId }, select: { slug: true, name: true } }),
   ])
   const connectorName = new Map(connectors.map((cn) => [cn.slug, cn.name]))
+  const lastCallAt = new Map(lastCalls.map((r) => [r.memberId, r.at]))
   const aiToolsByMember = new Map<string, Set<string>>()
   for (const g of grants) {
     const set = aiToolsByMember.get(g.memberId) ?? new Set<string>()
@@ -248,7 +254,7 @@ admin.get('/v1/members', async (c) => {
         .filter((l) => l.memberId === m.id)
         .map((l) => connectorName.get(l.app.mcpServerId) ?? l.app.mcpServerId)
         .sort(),
-      lastActiveAt: lastCalls.find((r) => r.memberId === m.id)?._max.startedAt ?? null,
+      lastActiveAt: lastCallAt.get(m.id) ?? null,
       aiTools: [...(aiToolsByMember.get(m.id) ?? [])].sort(),
     })),
   })

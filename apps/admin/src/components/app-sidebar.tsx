@@ -31,9 +31,10 @@ import {
   UserRound,
   Users,
 } from 'lucide-react'
-import { apiFetch } from '@/lib/api'
+import { apiFetch, prefetch } from '@/lib/api'
 import { openConsentSettings, resetAnalytics, useAnalyticsEnabled } from '@/lib/analytics'
 import { authClient } from '@/lib/auth-client'
+import { PAGE_DATA } from '@/lib/page-data'
 import type { ProductRole } from '@/lib/rbac'
 import { useSession } from '@/lib/session'
 import { Sidebar, useSidebar } from '@/components/ui/sidebar'
@@ -123,6 +124,7 @@ function NavLink({ item, pathname, badge }: { item: NavItem; pathname: string; b
       href={item.href}
       aria-current={active ? 'page' : undefined}
       aria-label={collapsed ? item.label : undefined}
+      onPointerEnter={() => active || prefetch(PAGE_DATA[item.href] ?? [])}
       onClick={() => setOpenMobile(false)}
       className={
         'flex h-9 items-center gap-2.5 rounded-lg px-2.5 font-medium no-underline transition-colors group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0 ' +
