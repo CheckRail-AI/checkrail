@@ -5,7 +5,7 @@ import { authenticateMemberApiKey, generateMemberApiKey, hashMemberApiKey } from
 const { key, prefix, keyHash } = generateMemberApiKey()
 
 function db(overrides: Partial<{ revokedAt: Date; expiresAt: Date | null; active: boolean; enabled: boolean; org: string }> = {}) {
-  const updates: unknown[] = []
+  const touched: string[] = []
   const row = {
     id: 'key-1',
     organizationId: 'org-a',
@@ -16,15 +16,11 @@ function db(overrides: Partial<{ revokedAt: Date; expiresAt: Date | null; active
     member: { active: overrides.active ?? true, organizationId: overrides.org ?? 'org-a' },
   }
   return {
-    updates,
-    memberApiKey: {
-      findUnique: async ({ where }: { where: { keyHash: string } }) => (where.keyHash === keyHash ? row : null),
-      update: async (args: unknown) => void updates.push(args),
-    },
-    organizationSettings: {
-      findUnique: async () => ({ memberApiKeysEnabled: overrides.enabled ?? true }),
-    },
-  } as unknown as Parameters<typeof authenticateMemberApiKey>[0] & { updates: unknown[] }
+    touched,
+    findKey: async (hash: string) => (hash === keyHash ? row : null),
+    keysEnabled: async () => overrides.enabled ?? true,
+    touch: async (id: string) => touched.push(id),
+  }
 }
 
 test('a generated key is smk_-prefixed, shown by its first 12 characters, and stored only as its hash', () => {
@@ -37,7 +33,7 @@ test('a generated key is smk_-prefixed, shown by its first 12 characters, and st
 test('a live key authenticates as its Member and records last use', async () => {
   const d = db()
   assert.deepEqual(await authenticateMemberApiKey(d, key, 'org-a'), { apiKeyId: 'key-1', organizationId: 'org-a', memberId: 'member-1' })
-  assert.equal(d.updates.length, 1)
+  assert.deepEqual(d.touched, ['key-1'])
   // No expiry is a "never expires" key.
   assert.ok(await authenticateMemberApiKey(db({ expiresAt: null }), key))
 })

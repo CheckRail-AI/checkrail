@@ -7,6 +7,7 @@ process.env.DEVICE_JWT_SECRET ??= 'test-device-secret'
 process.env.CHECKRAIL_OPEN_SIGNUP = '1'
 
 const { prisma } = await import('../src/db.js')
+const { catalogStore } = await import('@checkrail-ai/database/governance')
 const { env } = await import('../src/env.js')
 const { auth } = await import('../src/auth.js')
 const { toolCatalog } = await import('../src/routes/tool-catalog.js')
@@ -17,7 +18,7 @@ const organizationId = `org-catalog-${Date.now()}`
 const mcpServerId = 'github'
 const tool = (name: string, description = `${name} tool`) => ({ name, description, inputSchema: { type: 'object' } })
 const observe = (tools: ReturnType<typeof tool>[]) =>
-  recordToolCatalog(prisma, { organizationId, mcpServerId, proxyMode: 'cloud_gateway', tools })
+  recordToolCatalog(catalogStore, { organizationId, mcpServerId, proxyMode: 'cloud_gateway', tools })
 const counts = async () => ({
   entries: await prisma.mcpToolCatalogEntry.count({ where: { organizationId } }),
   changes: await prisma.mcpToolCatalogChange.count({ where: { organizationId } }),
@@ -69,7 +70,7 @@ describe('recordToolCatalog (ADR-0015)', () => {
 describe('baseline refresh while a connector is a draft', () => {
   const draft = 'draft-connector'
   const observeDraft = (tools: ReturnType<typeof tool>[], baseline: boolean) =>
-    recordToolCatalog(prisma, { organizationId, mcpServerId: draft, proxyMode: 'cloud_gateway', tools }, { baseline })
+    recordToolCatalog(catalogStore, { organizationId, mcpServerId: draft, proxyMode: 'cloud_gateway', tools }, { baseline })
 
   it('re-testing a draft replaces the baseline silently; after enabling, edits are changes', async () => {
     await observeDraft([tool('a'), tool('b')], true)
@@ -84,21 +85,21 @@ describe('baseline refresh while a connector is a draft', () => {
 describe('first sighting through the Org endpoint', () => {
   it('a connector enabled untested shows its tools as tool_added on first use; laptop captures stay silent', async () => {
     const untested = 'untested-connector'
-    const first = await recordToolCatalog(prisma, { organizationId, mcpServerId: untested, proxyMode: 'cloud_gateway', tools: [tool('a'), tool('b')], firstSeenIsChange: true })
+    const first = await recordToolCatalog(catalogStore, { organizationId, mcpServerId: untested, proxyMode: 'cloud_gateway', tools: [tool('a'), tool('b')], firstSeenIsChange: true })
     assert.deepEqual(first, { changes: 2 })
     const changes = await prisma.mcpToolCatalogChange.findMany({ where: { organizationId, mcpServerId: untested } })
     assert.deepEqual(changes.map((c) => c.changeType).sort(), ['tool_added', 'tool_added'])
     // Once something is stored, the flag changes nothing: steady traffic is still silent.
-    assert.deepEqual(await recordToolCatalog(prisma, { organizationId, mcpServerId: untested, proxyMode: 'cloud_gateway', tools: [tool('b'), tool('a')], firstSeenIsChange: true }), { changes: 0 })
+    assert.deepEqual(await recordToolCatalog(catalogStore, { organizationId, mcpServerId: untested, proxyMode: 'cloud_gateway', tools: [tool('b'), tool('a')], firstSeenIsChange: true }), { changes: 0 })
 
-    const laptop = await recordToolCatalog(prisma, { organizationId, mcpServerId: 'laptop-server', proxyMode: 'local_proxy', tools: [tool('a')] })
+    const laptop = await recordToolCatalog(catalogStore, { organizationId, mcpServerId: 'laptop-server', proxyMode: 'local_proxy', tools: [tool('a')] })
     assert.deepEqual(laptop, { changes: 0 })
   })
 })
 
 describe('tool changes to review', () => {
   const see = (mcpServerId: string, tools: object[], firstSeenIsChange = false) =>
-    recordToolCatalog(prisma, { organizationId, mcpServerId, proxyMode: 'cloud_gateway', tools: tools as ReturnType<typeof tool>[], firstSeenIsChange })
+    recordToolCatalog(catalogStore, { organizationId, mcpServerId, proxyMode: 'cloud_gateway', tools: tools as ReturnType<typeof tool>[], firstSeenIsChange })
   const readOnly = (name: string, description?: string) => ({ ...tool(name, description), annotations: { readOnlyHint: true, destructiveHint: false } })
   const destructive = (name: string, description?: string) => ({ ...tool(name, description), annotations: { readOnlyHint: false, destructiveHint: true } })
   const load = async (server: string) =>
@@ -192,7 +193,7 @@ describe('tool change routes (HTTP + Postgres)', () => {
   const cookies: Record<string, string> = {}
   const userIds: string[] = []
   const see = (server: string, tools: object[], org = orgId) =>
-    recordToolCatalog(prisma, { organizationId: org, mcpServerId: server, proxyMode: 'cloud_gateway', tools: tools as ReturnType<typeof tool>[] })
+    recordToolCatalog(catalogStore, { organizationId: org, mcpServerId: server, proxyMode: 'cloud_gateway', tools: tools as ReturnType<typeof tool>[] })
   const list = async (who: string, server: string) => {
     const res = await toolCatalog.request(`/v1/mcp-servers/${server}/tool-changes`, { headers: { cookie: cookies[who]! } })
     return { status: res.status, body: (await res.json()) as { changes: { toolName: string; changeIds: string[]; before: object | null; after: object | null }[] } }

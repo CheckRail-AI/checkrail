@@ -1,9 +1,8 @@
 import { SKILL_PACKS_SERVER_ID } from '@checkrail-ai/manifest-schema'
 import { SkillsExtension, type Skill, type SkillReadResult } from '@modelcontextprotocol/server/ext/skills'
 import type { McpServer } from '@modelcontextprotocol/server'
-import { and, or } from '@prisma/orm-postgres/orm-client'
 import { z } from 'zod'
-import { orm } from '../db.js'
+import { and, orm, or } from '@checkrail-ai/database'
 import { env } from '../env.js'
 import type { InvocationEventInput } from '../events/emit.js'
 

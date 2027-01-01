@@ -1,7 +1,7 @@
+import { or, orm } from "@checkrail-ai/database";
 import { generateMemberApiKey } from "@checkrail-ai/mcp-governance/api-key";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { prisma } from "../db.js";
 import { env } from "../env.js";
 import { audit } from "../lib/audit.js";
 import { orgEndpointPath } from "../lib/mcp-oauth.js";
@@ -31,14 +31,14 @@ function forbiddenOrigin(c: Context) {
 }
 
 async function keySettings(organizationId: string) {
-  const s = await prisma.organizationSettings.findUnique({
-    where: { organizationId },
-    select: { memberApiKeysEnabled: true, memberApiKeyMaxDays: true },
-  });
+  const s = await orm.OrganizationSettings.where({ organizationId }).select("memberApiKeysEnabled", "memberApiKeyMaxDays").first();
   return { enabled: s?.memberApiKeysEnabled ?? false, maxDays: s ? s.memberApiKeyMaxDays : 90 };
 }
 
-const live = (now = new Date()) => ({ revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] });
+const liveKeys = (now = new Date()) =>
+  orm.MemberApiKey.where({ revokedAt: null }).where((k) => or(k.expiresAt.isNull(), k.expiresAt.gt(now)));
+/** Every field of `publicKey`, and nothing that is secret. */
+const PUBLIC_FIELDS = ["id", "name", "prefix", "expiresAt", "lastUsedAt", "createdAt"] as const;
 
 const publicKey = (k: { id: string; name: string; prefix: string; expiresAt: Date | null; lastUsedAt: Date | null; createdAt: Date }) => ({
   id: k.id,
@@ -51,7 +51,7 @@ const publicKey = (k: { id: string; name: string; prefix: string; expiresAt: Dat
 
 async function orgEndpoint(organizationId: string): Promise<string | null> {
   if (!env.gatewayUrl) return null;
-  const org = await prisma.organization.findUnique({ where: { id: organizationId }, select: { slug: true } });
+  const org = await orm.Organization.where({ id: organizationId }).select("slug").first();
   return org?.slug ? `${env.gatewayUrl}${orgEndpointPath(org.slug)}` : null;
 }
 
@@ -61,10 +61,11 @@ apiKeys.get("/v1/me/api-keys", async (c) => {
   const member = c.get("member");
   const [settings, keys, endpoint] = await Promise.all([
     keySettings(member.organizationId),
-    prisma.memberApiKey.findMany({
-      where: { memberId: member.memberId, organizationId: member.organizationId, ...live() },
-      orderBy: { createdAt: "desc" },
-    }),
+    liveKeys()
+      .where({ memberId: member.memberId, organizationId: member.organizationId })
+      .select(...PUBLIC_FIELDS)
+      .orderBy((k) => k.createdAt.desc())
+      .all(),
     orgEndpoint(member.organizationId),
   ]);
   return c.json({ ...settings, orgEndpoint: endpoint, keys: keys.map(publicKey) });
@@ -87,21 +88,21 @@ apiKeys.post("/v1/me/api-keys", async (c) => {
   if (maxDays !== null && (expiresInDays === null || expiresInDays > maxDays)) {
     return c.json({ error: "expiry_too_long", detail: `Keys expire within ${maxDays} days in this organization` }, 400);
   }
-  const count = await prisma.memberApiKey.count({ where: { memberId: member.memberId, ...live() } });
+  const { count } = await liveKeys()
+    .where({ memberId: member.memberId })
+    .aggregate((a) => ({ count: a.count() }));
   if (count >= MAX_LIVE_KEYS_PER_MEMBER) {
     return c.json({ error: "too_many_keys", detail: `Revoke a key first: at most ${MAX_LIVE_KEYS_PER_MEMBER} at a time` }, 409);
   }
 
   const { key, prefix, keyHash } = generateMemberApiKey();
-  const row = await prisma.memberApiKey.create({
-    data: {
-      organizationId: member.organizationId,
-      memberId: member.memberId,
-      name: parsed.data.name,
-      prefix,
-      keyHash,
-      expiresAt: expiresInDays === null ? null : new Date(Date.now() + expiresInDays * DAY_MS),
-    },
+  const row = await orm.MemberApiKey.select(...PUBLIC_FIELDS).create({
+    organizationId: member.organizationId,
+    memberId: member.memberId,
+    name: parsed.data.name,
+    prefix,
+    keyHash,
+    expiresAt: expiresInDays === null ? null : new Date(Date.now() + expiresInDays * DAY_MS),
   });
   await audit({
     organizationId: member.organizationId,
@@ -127,15 +128,16 @@ apiKeys.get("/v1/api-keys", async (c) => {
   const member = c.get("member");
   const [settings, keys] = await Promise.all([
     keySettings(member.organizationId),
-    prisma.memberApiKey.findMany({
-      where: { organizationId: member.organizationId, ...live() },
-      include: { member: { select: { user: { select: { name: true, email: true } } } } },
-      orderBy: { createdAt: "desc" },
-    }),
+    liveKeys()
+      .where({ organizationId: member.organizationId })
+      .select(...PUBLIC_FIELDS, "memberId")
+      .include("member", (m) => m.select("id").include("user", (u) => u.select("name", "email")))
+      .orderBy((k) => k.createdAt.desc())
+      .all(),
   ]);
   return c.json({
     ...settings,
-    keys: keys.map((k) => ({ ...publicKey(k), memberId: k.memberId, memberName: k.member.user.name, memberEmail: k.member.user.email })),
+    keys: keys.map((k) => ({ ...publicKey(k), memberId: k.memberId, memberName: k.member?.user?.name, memberEmail: k.member?.user?.email })),
   });
 });
 
@@ -152,21 +154,19 @@ apiKeys.patch("/v1/api-keys/settings", async (c) => {
     ...(parsed.data.enabled !== undefined ? { memberApiKeysEnabled: parsed.data.enabled } : {}),
     ...(parsed.data.maxDays !== undefined ? { memberApiKeyMaxDays: parsed.data.maxDays } : {}),
   };
-  await prisma.organizationSettings.upsert({
-    where: { organizationId: member.organizationId },
-    update: data,
+  await orm.OrganizationSettings.select("organizationId").upsert({
     create: { organizationId: member.organizationId, ...data },
+    update: data,
+    conflictOn: ["organizationId"],
   });
   // Turning keys off revokes them, so turning keys back on never revives an old one.
   // A lower cap applies to new keys only; existing keys keep their expiry.
   const revokedKeys =
     parsed.data.enabled === false
-      ? (
-          await prisma.memberApiKey.updateMany({
-            where: { organizationId: member.organizationId, revokedAt: null },
-            data: { revokedAt: new Date(), revokedByMemberId: member.memberId },
-          })
-        ).count
+      ? await orm.MemberApiKey.where({ organizationId: member.organizationId, revokedAt: null }).updateAndCount({
+          revokedAt: new Date(),
+          revokedByMemberId: member.memberId,
+        })
       : 0;
   await audit({
     organizationId: member.organizationId,
@@ -190,9 +190,9 @@ async function revoke(
   member: { organizationId: string; memberId: string; userId: string },
   where: { id: string; memberId?: string },
 ) {
-  const { count } = await prisma.memberApiKey.updateMany({
-    where: { ...where, organizationId: member.organizationId, revokedAt: null },
-    data: { revokedAt: new Date(), revokedByMemberId: member.memberId },
+  const count = await orm.MemberApiKey.where({ ...where, organizationId: member.organizationId, revokedAt: null }).updateAndCount({
+    revokedAt: new Date(),
+    revokedByMemberId: member.memberId,
   });
   if (count === 0) return c.json({ error: "not_found" }, 404);
   await audit({

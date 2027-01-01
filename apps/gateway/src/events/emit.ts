@@ -1,5 +1,5 @@
 import { API_KEY_CLIENT_ID } from '@checkrail-ai/mcp-governance/api-key'
-import { orm } from '../db.js'
+import { orm } from '@checkrail-ai/database'
 
 export interface InvocationEventInput {
   mcpServerId: string

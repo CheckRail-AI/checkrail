@@ -1,6 +1,6 @@
 import { authenticateMemberApiKey, isMemberApiKey, type MemberApiKeyPrincipal } from '@checkrail-ai/mcp-governance/api-key'
-import { orm } from '../db.js'
-import { apiKeyStore } from '../governance.js'
+import { orm } from '@checkrail-ai/database'
+import { apiKeyStore } from '@checkrail-ai/database/governance'
 import { env } from '../env.js'
 import {
   mcpJwks,

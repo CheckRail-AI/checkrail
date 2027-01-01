@@ -8,6 +8,7 @@ import { driftCountFromPayload } from '../inventory/helpers.js'
 import { assertCanRegisterDevice, assertSyncAllowed, CommercialError } from '../lib/commercial.js'
 import { isOlder } from '../lib/updates.js'
 import { apiVersion } from '../lib/version.js'
+import { policyStore } from '@checkrail-ai/database/governance'
 import { memberToolPolicy } from '@checkrail-ai/mcp-governance/policy-store'
 import { serversWithDenyRules } from '@checkrail-ai/mcp-governance'
 import { loadMemberSyncState } from '../sync/member-sync.js'
@@ -280,7 +281,7 @@ devices.get('/v1/devices/me/sync', requireDevice(), async (c) => {
   // The engine loopback evaluates them; the Rust local proxy cannot yet, so it refuses
   // `serversWithDenyRules` (fail closed). Only servers this device serves are sent.
   const served = new Set((mergedManifest.spec.mcpServers ?? []).map((s) => s.id))
-  const policy = await memberToolPolicy(prisma, ctx.organizationId, ctx.memberId)
+  const policy = await memberToolPolicy(policyStore, ctx.organizationId, ctx.memberId)
   const rules = policy.rules.filter((r) => served.has(r.mcpServerId))
   const toolPolicy = {
     rules,

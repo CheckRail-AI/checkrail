@@ -7,9 +7,8 @@ import {
   type McpServer,
   type UpstreamAuth,
 } from '@checkrail-ai/manifest-schema'
-import { and, or } from '@prisma/orm-postgres/orm-client'
-import { CONNECTOR_FIELDS, db, orm, prepared, text, textList, texts, type ConnectorRow } from '../db.js'
-import { orgMember, teamIdsOfUser } from '../governance.js'
+import { and, CONNECTOR_FIELDS, db, or, orm, prepared, text, textList, texts, type ConnectorRow } from '@checkrail-ai/database'
+import { orgMember, teamIdsOfUser } from '@checkrail-ai/database/governance'
 import type { SkillPackRef } from '../mcp/skills.js'
 
 export interface UpstreamConfig {

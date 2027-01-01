@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { SKILL_PACKS_SERVER_ID } from '@checkrail-ai/manifest-schema'
+import { policyStore } from '@checkrail-ai/database/governance'
 import { offByDefault, policyLabel, policySummary } from '@checkrail-ai/mcp-governance'
 import { loadToolPolicy, toPolicyRule } from '@checkrail-ai/mcp-governance/policy-store'
 import { API_KEY_CLIENT_ID, API_KEY_CLIENT_NAME } from '@checkrail-ai/mcp-governance/api-key'
@@ -226,7 +227,7 @@ home.get('/v1/me/access', async (c) => {
   const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
   const [policy, catalog, apps, grants, approved, recent] = await Promise.all([
     // No particular AI tool: what any approved AI tool of mine may do here.
-    loadToolPolicy(prisma, { organizationId, memberId, caller: null }),
+    loadToolPolicy(policyStore, { organizationId, memberId, caller: null }),
     prisma.mcpToolCatalogEntry.findMany({
       where: { organizationId, mcpServerId: { in: ids }, retiredAt: null },
       select: { mcpServerId: true, toolName: true, readOnlyHint: true, destructiveHint: true },

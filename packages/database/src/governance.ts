@@ -2,10 +2,9 @@ import type { ApiKeyStore } from '@checkrail-ai/mcp-governance/api-key'
 import type { CatalogStore } from '@checkrail-ai/mcp-governance/catalog-store'
 import type { CatalogPinStore, PolicyStore } from '@checkrail-ai/mcp-governance/policy-store'
 import { and, or } from '@prisma/orm-postgres/orm-client'
-import { db, orm, prepared, text, texts } from './db.js'
-import type { Models } from './generated/contract.js'
+import { db, orm, prepared, text, texts, type Models } from './index.js'
 
-// The Prisma 8 queries behind the governance rules shared with the API, which passes its Prisma 7 client.
+// The queries behind the governance rules the API and the gateway share.
 const keyByHash = prepared(
   db.prepare({ keyHash: text }, (p) =>
     orm.MemberApiKey.where((k) => k.keyHash.eq(p.keyHash))
@@ -133,7 +132,7 @@ export const catalogStore: CatalogStore = {
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
 
-/** Held until the transaction ends. Same key as the API's `pg_advisory_xact_lock(hashtext(key))`. */
+/** Held until the transaction ends. Same key as the API's Prisma 7 `pg_advisory_xact_lock(hashtext(key))`. */
 export async function advisoryLock(tx: Tx, key: string): Promise<void> {
   await tx.execute(tx.raw.sql`SELECT pg_advisory_xact_lock(hashtext(${key}))`.affectedCount().build())
 }

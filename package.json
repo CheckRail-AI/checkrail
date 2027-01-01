@@ -32,7 +32,8 @@
         "packages/inventory-schema",
         "packages/desktop-engine",
         "packages/credential-broker",
-        "packages/mcp-governance"
+        "packages/mcp-governance",
+        "packages/database"
     ],
     "scripts": {
         "dev": "./scripts/dev.sh",

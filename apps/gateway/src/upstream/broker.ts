@@ -16,9 +16,9 @@ import {
   type UpstreamTokens,
 } from '@checkrail-ai/credential-broker'
 import type { UpstreamAuth } from '@checkrail-ai/manifest-schema'
-import { db, orm, textList } from '../db.js'
+import { db, orm, textList } from '@checkrail-ai/database'
 import { env } from '../env.js'
-import { advisoryLock } from '../governance.js'
+import { advisoryLock } from '@checkrail-ai/database/governance'
 
 /**
  * Credential broker, gateway half (ADR-0020):

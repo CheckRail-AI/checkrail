@@ -11,7 +11,7 @@ import { env } from '../env.js'
 import { createOrgEndpointFactory, withBrokeredTokens } from './org-endpoint.js'
 import { calledToolName } from '@checkrail-ai/mcp-governance'
 import { loadPinnedToolAnnotations, loadToolPolicy } from '@checkrail-ai/mcp-governance/policy-store'
-import { catalogPinStore, policyStore } from '../governance.js'
+import { catalogPinStore, policyStore } from '@checkrail-ai/database/governance'
 import { createProxyFactory, type ToolPolicyContext } from './proxy-factory.js'
 import { ingressMetadataFromRequest } from './telemetry.js'
 

@@ -16,6 +16,7 @@ COPY apps/gateway/package.json apps/gateway/
 COPY packages/manifest-schema/package.json packages/manifest-schema/
 COPY packages/credential-broker/package.json packages/credential-broker/
 COPY packages/mcp-governance/package.json packages/mcp-governance/
+COPY packages/database/package.json packages/database/
 
 FROM manifests AS deps
 ARG TARGETARCH
@@ -32,8 +33,8 @@ RUN --mount=type=cache,id=npm-${TARGETARCH},target=/root/.npm,sharing=locked \
 # changes with the schema.
 FROM deps-dev AS generate
 COPY apps/api/prisma/schema.prisma apps/api/prisma/
-COPY apps/gateway/prisma.config.ts apps/gateway/
-RUN npm run db:generate --workspace=@checkrail-ai/gateway
+COPY packages/database/prisma.config.ts packages/database/
+RUN npm run db:generate --workspace=@checkrail-ai/database
 
 FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS runtime
 LABEL org.opencontainers.image.source="https://github.com/CheckRail-AI/checkrail" \
@@ -60,8 +61,9 @@ RUN --mount=type=bind,source=scripts/third-party-notices.mjs,target=/tmp/notices
 COPY packages/manifest-schema ./packages/manifest-schema
 COPY packages/credential-broker ./packages/credential-broker
 COPY packages/mcp-governance ./packages/mcp-governance
+COPY packages/database ./packages/database
 COPY --chmod=755 apps/gateway/docker-entrypoint.sh /entrypoint.sh
-COPY --from=generate /app/apps/gateway/src/generated ./apps/gateway/src/generated
+COPY --from=generate /app/packages/database/src/generated ./packages/database/src/generated
 COPY apps/gateway/src ./apps/gateway/src
 # What the console's About dialog shows. Last, so a new commit rebuilds no other layer.
 COPY version.txt ./

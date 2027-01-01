@@ -1,12 +1,12 @@
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
+import { db, orm, type Models } from '@checkrail-ai/database'
+import { policyStore } from '@checkrail-ai/database/governance'
 import { evaluateToolPolicy, matchingRules, offByDefault, presetRules } from '@checkrail-ai/mcp-governance'
 import { memberTeamIds, toPolicyRule } from '@checkrail-ai/mcp-governance/policy-store'
-import { prisma } from '../db.js'
 import { env } from '../env.js'
 import { audit } from '../lib/audit.js'
 import { requireMember, requireProductRole } from '../middleware/session.js'
-import type { ToolPolicyRule } from '../generated/client.js'
 
 /**
  * Tool policy rules (ADR-0021). Security and admin roles, in the admin UI
@@ -38,7 +38,7 @@ const ruleBody = z
   .refine((r) => (r.selectorKind === 'name') === Boolean(r.toolName), 'toolName is required for, and only for, a name selector')
   .refine((r) => (r.subjectKind === 'all_members') !== Boolean(r.subjectId), 'subjectId is required for a team or agent_client subject')
 
-function view(row: ToolPolicyRule & { createdByName?: string | null }) {
+function view(row: Models.public_ToolPolicyRule & { createdByName?: string | null }) {
   return {
     ...toPolicyRule(row),
     reason: row.reason,
@@ -51,33 +51,32 @@ function view(row: ToolPolicyRule & { createdByName?: string | null }) {
 /** A Team or allowlist entry named as a subject must be this org's. */
 async function subjectExists(organizationId: string, kind: 'all_members' | 'team' | 'agent_client', id: string): Promise<boolean> {
   if (kind === 'all_members') return true
-  if (kind === 'team') return Boolean(await prisma.team.findFirst({ where: { id, organizationId }, select: { id: true } }))
-  return Boolean(await prisma.agentClientAllowlistEntry.findFirst({ where: { id, organizationId }, select: { id: true } }))
+  if (kind === 'team') return Boolean(await orm.Team.where({ id, organizationId }).select('id').first())
+  return Boolean(await orm.AgentClientAllowlistEntry.where({ id, organizationId }).select('id').first())
 }
 
 /** Who rules can name (Teams, active Members, allowed AI tools), for security reviewers who are not admins. */
 toolPolicy.get('/v1/tool-policy/subjects', async (c) => {
   const { organizationId } = c.get('member')
   const [teams, members, agentClients] = await Promise.all([
-    prisma.team.findMany({
-      where: { organizationId },
-      select: { id: true, name: true, _count: { select: { teammembers: true } } },
-      orderBy: { name: 'asc' },
-    }),
-    prisma.member.findMany({
-      where: { organizationId, active: true },
-      select: { id: true, user: { select: { name: true, email: true } } },
-      orderBy: { createdAt: 'asc' },
-    }),
-    prisma.agentClientAllowlistEntry.findMany({
-      where: { organizationId, status: 'allowed' },
-      select: { id: true, kind: true, value: true, label: true },
-      orderBy: { createdAt: 'asc' },
-    }),
+    orm.Team.where({ organizationId })
+      .select('id', 'name')
+      .include('teammembers', (t) => t.count())
+      .orderBy((t) => t.name.asc())
+      .all(),
+    orm.Member.where({ organizationId, active: true })
+      .select('id')
+      .include('user', (u) => u.select('name', 'email'))
+      .orderBy((m) => m.createdAt.asc())
+      .all(),
+    orm.AgentClientAllowlistEntry.where({ organizationId, status: 'allowed' })
+      .select('id', 'kind', 'value', 'label')
+      .orderBy((e) => e.createdAt.asc())
+      .all(),
   ])
   return c.json({
-    teams: teams.map((t) => ({ id: t.id, name: t.name, memberCount: t._count.teammembers })),
-    members: members.map((m) => ({ id: m.id, name: m.user.name, email: m.user.email })),
+    teams: teams.map((t) => ({ id: t.id, name: t.name, memberCount: t.teammembers })),
+    members: members.map((m) => ({ id: m.id, name: m.user?.name, email: m.user?.email })),
     agentClients,
   })
 })
@@ -85,20 +84,21 @@ toolPolicy.get('/v1/tool-policy/subjects', async (c) => {
 toolPolicy.get('/v1/tool-policy/rules', async (c) => {
   const { organizationId } = c.get('member')
   const q = c.req.query()
-  const rows = await prisma.toolPolicyRule.findMany({
-    where: {
-      organizationId,
-      ...(q.mcpServerId ? { mcpServerId: q.mcpServerId } : {}),
-      ...(q.subjectKind === 'all_members' || q.subjectKind === 'team' || q.subjectKind === 'agent_client' ? { subjectKind: q.subjectKind } : {}),
-      ...(q.subjectId ? { subjectId: q.subjectId } : {}),
-    },
-    orderBy: [{ mcpServerId: 'asc' }, { createdAt: 'asc' }],
+  const rows = await orm.ToolPolicyRule.where({
+    organizationId,
+    ...(q.mcpServerId ? { mcpServerId: q.mcpServerId } : {}),
+    ...(q.subjectKind === 'all_members' || q.subjectKind === 'team' || q.subjectKind === 'agent_client' ? { subjectKind: q.subjectKind } : {}),
+    ...(q.subjectId ? { subjectId: q.subjectId } : {}),
   })
-  const creators = await prisma.member.findMany({
-    where: { id: { in: rows.flatMap((r) => (r.createdByMemberId ? [r.createdByMemberId] : [])) }, organizationId },
-    select: { id: true, user: { select: { name: true } } },
-  })
-  const names = new Map(creators.map((m) => [m.id, m.user.name]))
+    .orderBy([(r) => r.mcpServerId.asc(), (r) => r.createdAt.asc()])
+    .all()
+  const creatorIds = [...new Set(rows.flatMap((r) => (r.createdByMemberId ? [r.createdByMemberId] : [])))]
+  const creators = await orm.Member.where({ organizationId })
+    .where((m) => m.id.in(creatorIds))
+    .select('id')
+    .include('user', (u) => u.select('name'))
+    .all()
+  const names = new Map(creators.map((m) => [m.id, m.user?.name]))
   return c.json({
     rules: rows.map((r) => view({ ...r, createdByName: r.createdByMemberId ? names.get(r.createdByMemberId) : null })),
     resolution: 'Most specific selector wins (tool name, then annotation, then every tool), then the most specific subject (a Team or AI tool, then everyone). Deny wins ties. No rule means allowed, except Gmail’s sending tools: those need a rule that allows them by name.',
@@ -123,8 +123,8 @@ toolPolicy.post('/v1/tool-policy/rules', async (c) => {
     subjectId: input.subjectId ?? '',
   }
   // The same selector and subject twice is one rule: writing it again sets its effect.
-  const row = await prisma.toolPolicyRule.upsert({
-    where: { organizationId_mcpServerId_selectorKind_toolName_subjectKind_subjectId: key },
+  const row = await orm.ToolPolicyRule.upsert({
+    conflictOn: ['organizationId', 'mcpServerId', 'selectorKind', 'toolName', 'subjectKind', 'subjectId'],
     create: { ...key, effect: input.effect, reason: input.reason || null, createdByMemberId: member.memberId },
     update: { effect: input.effect, ...(input.reason !== undefined ? { reason: input.reason || null } : {}) },
   })
@@ -148,15 +148,14 @@ toolPolicy.patch('/v1/tool-policy/rules/:id', async (c) => {
     .strict()
     .safeParse(await c.req.json().catch(() => null))
   if (!parsed.success) return c.json({ error: 'invalid_request', issues: parsed.error.issues }, 400)
-  const existing = await prisma.toolPolicyRule.findFirst({ where: { id: c.req.param('id'), organizationId: member.organizationId } })
-  if (!existing) return c.json({ error: 'not_found' }, 404)
-  const row = await prisma.toolPolicyRule.update({
-    where: { id: existing.id },
-    data: {
+  const existing = await orm.ToolPolicyRule.where({ id: c.req.param('id'), organizationId: member.organizationId }).first()
+  const row =
+    existing &&
+    (await orm.ToolPolicyRule.where({ id: existing.id }).updateFirst({
       ...(parsed.data.effect ? { effect: parsed.data.effect } : {}),
       ...(parsed.data.reason !== undefined ? { reason: parsed.data.reason || null } : {}),
-    },
-  })
+    }))
+  if (!row) return c.json({ error: 'not_found' }, 404)
   await audit({
     organizationId: member.organizationId,
     actorMemberId: member.memberId,
@@ -172,9 +171,8 @@ toolPolicy.patch('/v1/tool-policy/rules/:id', async (c) => {
 toolPolicy.delete('/v1/tool-policy/rules/:id', async (c) => {
   if (!trustedOrigin(c)) return untrusted(c)
   const member = c.get('member')
-  const existing = await prisma.toolPolicyRule.findFirst({ where: { id: c.req.param('id'), organizationId: member.organizationId } })
+  const existing = await orm.ToolPolicyRule.where({ id: c.req.param('id'), organizationId: member.organizationId }).deleteFirst()
   if (!existing) return c.json({ error: 'not_found' }, 404)
-  await prisma.toolPolicyRule.delete({ where: { id: existing.id } })
   await audit({
     organizationId: member.organizationId,
     actorMemberId: member.memberId,
@@ -202,16 +200,16 @@ toolPolicy.post('/v1/tool-policy/presets', async (c) => {
   if (!parsed.success) return c.json({ error: 'invalid_request', issues: parsed.error.issues }, 400)
   const { mcpServerId, preset } = parsed.data
   const organizationId = member.organizationId
-  const rows = await prisma.$transaction(async (tx) => {
-    await tx.toolPolicyRule.deleteMany({
-      where: { organizationId, mcpServerId, subjectKind: 'all_members', selectorKind: { in: ['any', 'readOnly', 'destructive'] } },
-    })
-    return Promise.all(
-      presetRules(preset, mcpServerId).map((r) =>
-        tx.toolPolicyRule.create({
-          data: { organizationId, mcpServerId, selectorKind: r.selectorKind, toolName: '', subjectKind: r.subjectKind, subjectId: '', effect: r.effect, createdByMemberId: member.memberId },
-        }),
-      ),
+  const rows = await db.transaction(async (tx) => {
+    const rules = tx.orm.public.ToolPolicyRule
+    await rules
+      .where({ organizationId, mcpServerId, subjectKind: 'all_members' })
+      .where((r) => r.selectorKind.in(['any', 'readOnly', 'destructive']))
+      .deleteAndCount()
+    return rules.createAll(
+      presetRules(preset, mcpServerId).map((r) => ({
+        organizationId, mcpServerId, selectorKind: r.selectorKind, toolName: '', subjectKind: r.subjectKind, subjectId: '', effect: r.effect, createdByMemberId: member.memberId,
+      })),
     )
   })
   await audit({
@@ -247,7 +245,7 @@ toolPolicy.post('/v1/tool-policy/check', async (c) => {
   const parsed = checkBody.safeParse(await c.req.json().catch(() => null))
   if (!parsed.success) return c.json({ error: 'invalid_request', issues: parsed.error.issues }, 400)
   const input = parsed.data
-  if (input.memberId && !(await prisma.member.findFirst({ where: { id: input.memberId, organizationId }, select: { id: true } }))) {
+  if (input.memberId && !(await orm.Member.where({ id: input.memberId, organizationId }).select('id').first())) {
     return c.json({ error: 'unknown_member' }, 404)
   }
   if (input.teamId && !(await subjectExists(organizationId, 'team', input.teamId))) return c.json({ error: 'unknown_team' }, 404)
@@ -255,13 +253,12 @@ toolPolicy.post('/v1/tool-policy/check', async (c) => {
     return c.json({ error: 'unknown_agent_client' }, 404)
   }
   const [server, rows, entry, teamIds] = await Promise.all([
-    prisma.mcpServer.findFirst({ where: { organizationId, slug: input.mcpServerId }, select: { url: true } }),
-    prisma.toolPolicyRule.findMany({ where: { organizationId, mcpServerId: input.mcpServerId } }),
-    prisma.mcpToolCatalogEntry.findFirst({
-      where: { organizationId, mcpServerId: input.mcpServerId, toolName: input.toolName, retiredAt: null },
-      select: { readOnlyHint: true, destructiveHint: true },
-    }),
-    input.memberId ? memberTeamIds(prisma, organizationId, input.memberId) : Promise.resolve(input.teamId ? [input.teamId] : []),
+    orm.McpServer.where({ organizationId, slug: input.mcpServerId }).select('url').first(),
+    orm.ToolPolicyRule.where({ organizationId, mcpServerId: input.mcpServerId }).all(),
+    orm.McpToolCatalogEntry.where({ organizationId, mcpServerId: input.mcpServerId, toolName: input.toolName, retiredAt: null })
+      .select('readOnlyHint', 'destructiveHint')
+      .first(),
+    input.memberId ? memberTeamIds(policyStore, organizationId, input.memberId) : Promise.resolve(input.teamId ? [input.teamId] : []),
   ])
   const tool = {
     name: input.toolName,

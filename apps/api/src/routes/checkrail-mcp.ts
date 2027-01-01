@@ -1,4 +1,5 @@
 import { createMcpHandler } from '@modelcontextprotocol/server'
+import { apiKeyStore, policyStore } from '@checkrail-ai/database/governance'
 import { calledToolName } from '@checkrail-ai/mcp-governance'
 import { API_KEY_CLIENT_ID, authenticateMemberApiKey, isMemberApiKey } from '@checkrail-ai/mcp-governance/api-key'
 import { loadToolPolicy } from '@checkrail-ai/mcp-governance/policy-store'
@@ -37,7 +38,7 @@ function callerFromPrincipal(principal: McpPrincipal) {
 const handler = createMcpHandler(
   createCheckRailMcpFactory({
     loadPolicy: (principal) =>
-      loadToolPolicy(prisma, {
+      loadToolPolicy(policyStore, {
         organizationId: principal.organizationId,
         memberId: principal.memberId,
         caller: callerFromPrincipal(principal),
@@ -193,7 +194,7 @@ async function authenticateOAuthAgent(token: string): Promise<McpPrincipal | nul
  * confirm tokens bind to it, and audit records `apiKeyId` instead of an OAuth client.
  */
 async function authenticateApiKeyAgent(token: string): Promise<McpPrincipal | null> {
-  const key = await authenticateMemberApiKey(prisma, token)
+  const key = await authenticateMemberApiKey(apiKeyStore, token)
   if (!key) return null
   const member = await prisma.member.findUnique({ where: { id: key.memberId } })
   if (!member) return null

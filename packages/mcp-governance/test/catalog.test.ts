@@ -106,7 +106,7 @@ describe('createCatalogRecorder', async () => {
 
   it('a failing store never rejects: the proxied call is unaffected, the failure is counted', async () => {
     const logs: string[] = []
-    const db = { $transaction: () => Promise.reject(new Error('db down')) } as never
+    const db = { locked: () => Promise.reject(new Error('db down')) }
     const recorder = createCatalogRecorder(db, { log: (m) => logs.push(m) })
     await recorder.record(observation)
     assert.equal(recorder.failures, 1)
@@ -118,7 +118,7 @@ describe('createCatalogRecorder', async () => {
 
   it('an identical listing within the TTL is skipped; a changed one is written', async () => {
     let writes = 0
-    const db = { $transaction: async () => { writes += 1; return { changes: 0 } } } as never
+    const db = { locked: async () => { writes += 1; return { changes: 0 } } } as never
     const recorder = createCatalogRecorder(db)
     await recorder.record(observation)
     await recorder.record(observation)
@@ -129,7 +129,7 @@ describe('createCatalogRecorder', async () => {
 
   it('synchronous errors inside record() are caught and counted rather than thrown', async () => {
     const logs: string[] = []
-    const db = { $transaction: async () => ({ changes: 0 }) } as never
+    const db = { locked: async () => ({ changes: 0 }) } as never
     const recorder = createCatalogRecorder(db, { log: (m) => logs.push(m) })
     const throwingSchema = {
       get bad() {

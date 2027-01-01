@@ -1,4 +1,4 @@
-import { orm, type OrganizationCommercial } from '../db.js'
+import { orm, type OrganizationCommercial } from '@checkrail-ai/database'
 
 /**
  * ponytail: mirrors serviceBlocked in apps/api/src/lib/commercial.ts (ADR-0028); the gateway
