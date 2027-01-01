@@ -24,7 +24,8 @@ const { resolveOrgServers, resolveOrgSlug, resolveUpstream } = await import('../
 
 const sql = new Client({ connectionString: process.env.DATABASE_URL })
 const id = randomUUID()
-const [org, user, member, outsider, team, device] = ['org', 'user', 'member', 'outsider', 'team', 'device'].map((n) => `${n}-${id}`) as [
+const [org, user, member, outsider, teamless, team, device] = ['org', 'user', 'member', 'outsider', 'teamless', 'team', 'device'].map((n) => `${n}-${id}`) as [
+  string,
   string,
   string,
   string,
@@ -32,6 +33,7 @@ const [org, user, member, outsider, team, device] = ['org', 'user', 'member', 'o
   string,
   string,
 ]
+const users = [user, `other-${user}`, `teamless-${user}`]
 const PAST = '2020-01-02T03:04:05.678Z'
 const FUTURE = '2090-01-02T03:04:05.678Z'
 
@@ -63,9 +65,10 @@ const access = (slug: string, targetType: string, targetId = '') =>
 before(async () => {
   await sql.connect()
   await insert('organization', { id: org, name: 'Org', slug: org, createdAt: PAST })
-  for (const u of [user, `other-${user}`]) await insert('user', { id: u, name: 'U', email: `${u}@example.com`, updatedAt: PAST })
+  for (const u of users) await insert('user', { id: u, name: 'U', email: `${u}@example.com`, updatedAt: PAST })
   await insert('member', { id: member, organizationId: org, userId: user, role: 'member', createdAt: PAST })
   await insert('member', { id: outsider, organizationId: org, userId: `other-${user}`, role: 'admin', createdAt: PAST, active: false })
+  await insert('member', { id: teamless, organizationId: org, userId: `teamless-${user}`, role: 'member', createdAt: PAST })
   await insert('team', { id: team, name: 'T', organizationId: org, createdAt: PAST })
   await insert('teamMember', { id: `tm-${id}`, teamId: team, userId: user })
   await insert('organizationSettings', { organizationId: org, memberApiKeysEnabled: true, skillsOverMcpEnabled: true, updatedAt: PAST })
@@ -79,10 +82,9 @@ after(async () => {
     }
     await sql.query('DELETE FROM "organization" WHERE id = $1', [org])
     await sql.query('DELETE FROM "mcpOAuthClient" WHERE id = $1', [`mcp_${id}`])
-    await sql.query('DELETE FROM "user" WHERE id = ANY($1)', [[user, `other-${user}`]])
+    await sql.query('DELETE FROM "user" WHERE id = ANY($1)', [users])
   } finally {
-    await sql.end()
-    await db.close()
+    await Promise.allSettled([sql.end(), db.close()])
   }
 })
 
@@ -122,6 +124,8 @@ test('servers come from the Bundles and connector grants of the Member, with ref
   assert.deepEqual(resolved?.servers[2]?.upstream.auth, { type: 'oauth', scopes: ['read', 'write'] })
   assert.deepEqual(resolved?.skillPackRefs, [{ skillPackId: 'high', version: 2 }, { skillPackId: 'low', version: 1 }])
   assert.equal((await resolveUpstream(org, member, 'inline'))?.url, 'https://high.example.com/mcp')
+  const withoutTeams = await resolveOrgServers(org, teamless)
+  assert.deepEqual(withoutTeams?.servers.map((s) => s.upstream.url), ['https://low.example.com/mcp', 'https://for-all.example.com/mcp'])
   assert.equal(await resolveOrgServers(org, outsider), null, 'an inactive Member gets nothing')
   assert.equal(await resolveOrgServers('another-org', member), null)
   assert.equal(await resolveOrgSlug(org), org)
@@ -139,9 +143,11 @@ test('a Member API key signs in while its Member is active, and its use is recor
   assert.equal(rows[0].at, '2020-01-02 03:04:05.678', 'stored in UTC, whatever the process time zone')
 
   await sql.query('UPDATE "member" SET active = false WHERE id = $1', [member])
-  const whileInactive = await authenticateMemberApiKey(apiKeyStore, key, org)
-  await sql.query('UPDATE "member" SET active = true WHERE id = $1', [member])
-  assert.equal(whileInactive, null)
+  try {
+    assert.equal(await authenticateMemberApiKey(apiKeyStore, key, org), null)
+  } finally {
+    await sql.query('UPDATE "member" SET active = true WHERE id = $1', [member])
+  }
 })
 
 test('device sessions, grants, roles and seats read back what is stored', async () => {
@@ -173,7 +179,7 @@ test('device sessions, grants, roles and seats read back what is stored', async 
   await insert('organizationCommercial', { organizationId: org, status: 'grace', graceEndsAt: PAST, updatedAt: PAST })
   const commercial = await planAccessDeps.loadCommercial(org)
   assert.deepEqual([commercial?.status, commercial?.seatLimit, commercial?.graceEndsAt], ['grace', 10, new Date(PAST)])
-  assert.equal(await planAccessDeps.countActiveSeats(org), 1)
+  assert.equal(await planAccessDeps.countActiveSeats(org), 2)
 })
 
 test('tool policy covers the Member, their Teams and agent clients, not other Teams', async () => {
@@ -222,6 +228,13 @@ test('the broker keeps one data key, serializes refreshes and drops dead account
   await insert('linkedAccount', { id: account, organizationId: org, memberId: member, appId: app, updatedAt: PAST })
   assert.deepEqual((await brokerDeps.loadApp(org, 'jira'))?.scopes, [])
   assert.equal((await brokerDeps.loadAccount(member, app))?.id, account)
+
+  await brokerDeps.touch(account)
+  const touched = await sql.query('SELECT "lastUsedAt" IS NOT NULL AS used FROM "linkedAccount" WHERE id = $1', [account])
+  assert.equal(touched.rows[0].used, true)
+  await connector('with-headers', { headersCiphertext: Buffer.from([1, 0, 255]) })
+  assert.deepEqual(Buffer.from((await brokerDeps.loadConnectorHeaders!(org, 'with-headers'))!.headersCiphertext!), Buffer.from([1, 0, 255]))
+  assert.equal(await brokerDeps.loadConnectorHeaders!('another-org', 'with-headers'), null)
 
   let inside = 0
   const refresh = (byte: number) =>
