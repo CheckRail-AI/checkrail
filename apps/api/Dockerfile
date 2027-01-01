@@ -92,13 +92,13 @@ RUN --mount=type=bind,source=scripts/third-party-notices.mjs,target=/tmp/notices
     node /tmp/notices/scripts/third-party-notices.mjs --installed --out THIRD_PARTY_NOTICES.txt
 
 COPY --from=generate /app/apps/api/src/generated ./apps/api/src/generated
-COPY --from=generate /app/packages/database/src/generated ./packages/database/src/generated
 COPY apps/api/prisma ./apps/api/prisma
 COPY apps/api/prisma.config.ts apps/api/
 COPY packages/manifest-schema ./packages/manifest-schema
 COPY packages/credential-broker ./packages/credential-broker
 COPY packages/mcp-governance ./packages/mcp-governance
 COPY packages/database ./packages/database
+COPY --from=generate /app/packages/database/src/generated ./packages/database/src/generated
 COPY packages/inventory-schema ./packages/inventory-schema
 COPY packages/adapters-shared ./packages/adapters-shared
 COPY packages/adapters-cursor ./packages/adapters-cursor

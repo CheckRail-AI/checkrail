@@ -92,10 +92,11 @@ describe('tool policy and catalog routes (HTTP + Postgres)', () => {
   it('writes the same selector and subject as one rule, and keeps its reason unless given one', async () => {
     const input = { mcpServerId: 'jira', selectorKind: 'name', toolName: 'delete', subjectKind: 'team', subjectId: team, effect: 'deny' }
     const first = (await policy('POST', 'rules', { ...input, reason: 'careful' })).body.rule as Rule
+    await prisma.toolPolicyRule.update({ where: { id: first.id }, data: { updatedAt: new Date(run) } })
     const again = (await policy('POST', 'rules', { ...input, effect: 'allow' })).body.rule as Rule
     assert.equal(again.id, first.id)
     assert.deepEqual([again.effect, again.reason, again.createdAt], ['allow', 'careful', first.createdAt])
-    assert.ok(again.updatedAt > first.updatedAt, 'updatedAt moves')
+    assert.ok(Date.parse(again.updatedAt) > run, 'updatedAt moves')
     const log = await lastAudit()
     assert.equal(log.action, 'tool_policy.rule_set')
     assert.equal(log.actorType, 'member')
