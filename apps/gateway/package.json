@@ -12,6 +12,9 @@
     "test": "node --import tsx --test test/*.test.ts"
   },
   "dependencies": {
+    "@checkrail-ai/credential-broker": "*",
+    "@checkrail-ai/manifest-schema": "*",
+    "@checkrail-ai/mcp-governance": "*",
     "@hono/node-server": "^2.2.0",
     "@modelcontextprotocol/client": "^2.6.0",
     "@modelcontextprotocol/hono": "^2.0.0",
@@ -19,9 +22,6 @@
     "@modelcontextprotocol/server": "^2.6.0",
     "@modelcontextprotocol/server-legacy": "^2.6.0",
     "@prisma/orm-postgres": "^8.0.1",
-    "@checkrail-ai/credential-broker": "*",
-    "@checkrail-ai/mcp-governance": "*",
-    "@checkrail-ai/manifest-schema": "*",
     "dotenv": "^18.0.10",
     "hono": "^4.13.28",
     "jose": "^6.3.1",
