@@ -14,7 +14,7 @@ json-response-mode: true
 skip-paths:
   # Generated. Review schema.prisma and migrations, not the client.
   - "apps/api/src/generated/**"
-  - "apps/gateway/src/generated/**"
+  - "packages/database/src/generated/**"
   - "**/next-env.d.ts"
   - "**/*.tsbuildinfo"
   # Tauri / sidecar build output

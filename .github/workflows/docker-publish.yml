@@ -17,6 +17,7 @@ on:
       - 'packages/manifest-schema/**'
       - 'packages/credential-broker/**'
       - 'packages/mcp-governance/**'
+      - 'packages/database/**'
       - 'packages/inventory-schema/**'
       - 'packages/adapters-*/**'
       - 'scripts/bootstrap-self-hosted-admin.ts'

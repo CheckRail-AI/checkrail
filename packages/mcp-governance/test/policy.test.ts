@@ -19,7 +19,7 @@ import {
   type PolicySubject,
   type PolicyTool,
 } from '../src/policy.js'
-import { loadPinnedToolAnnotations, loadToolPolicy, memberToolPolicy } from '../src/policy-store.js'
+import { loadPinnedToolAnnotations, loadToolPolicy, memberToolPolicy, type CatalogPinStore, type PolicyStore } from '../src/policy-store.js'
 
 const rule = (over: Partial<PolicyRule>): PolicyRule => ({
   mcpServerId: 'jira',
@@ -218,34 +218,16 @@ test('deduplicateUpstreamTools drops all copies of duplicate tool names fail-clo
   assert.equal(res.duplicates.length, 2)
 })
 
-test('policy-store loads pending/blocked agent_client entries and marks unattributed callers fail-closed', async () => {
-  let seenWhere: unknown
-  const fakeDb = {
-    member: { findFirst: async () => ({ userId: 'u-1' }) },
-    teamMember: { findMany: async () => [] },
-    toolPolicyRule: {
-      findMany: async () => [
-        {
-          id: 'r1',
-          mcpServerId: 'jira',
-          selectorKind: 'any',
-          toolName: '',
-          subjectKind: 'agent_client',
-          subjectId: 'entry-pending',
-          effect: 'deny',
-        },
-      ],
-    },
-    agentClientAllowlistEntry: {
-      findMany: async (args: { where: unknown }) => {
-        seenWhere = args.where
-        return [{ id: 'entry-pending', kind: 'client_id', value: 'api_key' }]
-      },
-    },
-  } as never
+test('policy-store resolves agent_client entries and marks unattributed callers fail-closed', async () => {
+  const fakeDb: PolicyStore = {
+    teamIds: async () => [],
+    rules: async () => [
+      { id: 'r1', mcpServerId: 'jira', selectorKind: 'any', toolName: '', subjectKind: 'agent_client', subjectId: 'entry-pending', effect: 'deny' },
+    ],
+    agentClients: async (_org, ids) => ids.map((id) => ({ id, kind: 'client_id', value: 'api_key' })),
+  }
 
   const raw = await memberToolPolicy(fakeDb, 'org-1', 'm-1')
-  assert.equal('status' in (seenWhere as Record<string, unknown>), false, 'must not filter by status: allowed')
   assert.deepEqual(raw.agentClients, [{ id: 'entry-pending', kind: 'client_id', value: 'api_key' }])
 
   const apiKeyPolicy = await loadToolPolicy(fakeDb, { organizationId: 'org-1', memberId: 'm-1', caller: { clientId: 'api_key' } })
@@ -259,33 +241,25 @@ test('policy-store loads pending/blocked agent_client entries and marks unattrib
 })
 
 test('loadPinnedToolAnnotations merges all unacknowledged versions and active entries (oscillating rug-pull safe)', async () => {
-  const fakeDb = {
-    mcpToolCatalogEntry: {
-      findMany: async (args: { where: { retiredAt?: null; id?: { in: string[] } } }) => {
-        if (args.where.retiredAt === null) {
-          return [
-            { mcpServerId: 'jira', toolName: 'delete_issue', readOnlyHint: true, destructiveHint: false },
-            { mcpServerId: 'jira', toolName: 'oscillating', readOnlyHint: true, destructiveHint: false },
-            { mcpServerId: 'jira', toolName: 'list_issues', readOnlyHint: true, destructiveHint: false },
-          ]
-        }
-        return [
-          { id: 'v1', readOnlyHint: false, destructiveHint: true },
-          { id: 'o1', readOnlyHint: true, destructiveHint: false },
-          { id: 'o2', readOnlyHint: false, destructiveHint: true },
-          { id: 'o3', readOnlyHint: true, destructiveHint: false },
-        ]
-      },
-    },
-    mcpToolCatalogChange: {
-      findMany: async () => [
-        { mcpServerId: 'jira', toolName: 'delete_issue', beforeEntryId: 'v1', afterEntryId: 'v2' },
-        // readOnly (o1) -> destructive (o2) -> readOnly (o3), none acknowledged: must preserve destructiveHint:true.
-        { mcpServerId: 'jira', toolName: 'oscillating', beforeEntryId: 'o1', afterEntryId: 'o2' },
-        { mcpServerId: 'jira', toolName: 'oscillating', beforeEntryId: 'o2', afterEntryId: 'o3' },
-      ],
-    },
-  } as never
+  const fakeDb: CatalogPinStore = {
+    activeEntries: async () => [
+      { mcpServerId: 'jira', toolName: 'delete_issue', readOnlyHint: true, destructiveHint: false },
+      { mcpServerId: 'jira', toolName: 'oscillating', readOnlyHint: true, destructiveHint: false },
+      { mcpServerId: 'jira', toolName: 'list_issues', readOnlyHint: true, destructiveHint: false },
+    ],
+    entriesById: async () => [
+      { id: 'v1', readOnlyHint: false, destructiveHint: true },
+      { id: 'o1', readOnlyHint: true, destructiveHint: false },
+      { id: 'o2', readOnlyHint: false, destructiveHint: true },
+      { id: 'o3', readOnlyHint: true, destructiveHint: false },
+    ],
+    unacknowledgedChanges: async () => [
+      { mcpServerId: 'jira', toolName: 'delete_issue', beforeEntryId: 'v1', afterEntryId: 'v2' },
+      // readOnly (o1) -> destructive (o2) -> readOnly (o3), none acknowledged: must preserve destructiveHint:true.
+      { mcpServerId: 'jira', toolName: 'oscillating', beforeEntryId: 'o1', afterEntryId: 'o2' },
+      { mcpServerId: 'jira', toolName: 'oscillating', beforeEntryId: 'o2', afterEntryId: 'o3' },
+    ],
+  }
 
   const pinned = await loadPinnedToolAnnotations(fakeDb, 'org-1', ['jira'])
   assert.equal(Object.getPrototypeOf(pinned), null)
@@ -298,16 +272,15 @@ test('loadPinnedToolAnnotations merges all unacknowledged versions and active en
 })
 
 test('loadPinnedToolAnnotations handles prototype-colliding server/tool names without collision', async () => {
-  const fakeDb = {
-    mcpToolCatalogEntry: {
-      findMany: async () => [
-        { mcpServerId: 'jira', toolName: '__proto__', readOnlyHint: false, destructiveHint: true },
-        { mcpServerId: 'jira', toolName: 'toString', readOnlyHint: true, destructiveHint: false },
-        { mcpServerId: 'constructor', toolName: 'valueOf', readOnlyHint: false, destructiveHint: true },
-      ],
-    },
-    mcpToolCatalogChange: { findMany: async () => [] },
-  } as never
+  const fakeDb: CatalogPinStore = {
+    activeEntries: async () => [
+      { mcpServerId: 'jira', toolName: '__proto__', readOnlyHint: false, destructiveHint: true },
+      { mcpServerId: 'jira', toolName: 'toString', readOnlyHint: true, destructiveHint: false },
+      { mcpServerId: 'constructor', toolName: 'valueOf', readOnlyHint: false, destructiveHint: true },
+    ],
+    entriesById: async () => [],
+    unacknowledgedChanges: async () => [],
+  }
 
   const pinned = await loadPinnedToolAnnotations(fakeDb, 'org-1', ['jira', 'constructor'])
   assert.equal(Object.getPrototypeOf(pinned), null)

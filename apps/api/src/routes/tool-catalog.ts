@@ -1,8 +1,9 @@
+import { orm } from '@checkrail-ai/database'
+import { catalogStore } from '@checkrail-ai/database/governance'
 import { offByDefault } from '@checkrail-ai/mcp-governance'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { createCatalogRecorder } from '@checkrail-ai/mcp-governance/catalog-store'
-import { prisma } from '../db.js'
 import { env } from '../env.js'
 import { audit } from '../lib/audit.js'
 import { loadToolChanges } from '../lib/tool-changes.js'
@@ -14,7 +15,7 @@ import { loadMemberSyncState } from '../sync/member-sync.js'
 /** Tool catalog (ADR-0015): capability metadata servers advertise. Never prompts, arguments or responses. */
 export const toolCatalog = new Hono()
 
-const recorder = createCatalogRecorder(prisma)
+const recorder = createCatalogRecorder(catalogStore)
 
 const toolSchema = z.object({
   name: z.string().min(1).max(255),
@@ -63,20 +64,11 @@ toolCatalog.use('/v1/mcp-servers/:id/tool-catalog', requireMember(), requireAnyP
 toolCatalog.get('/v1/mcp-servers/:id/tool-catalog', async (c) => {
   const { organizationId } = c.get('member')
   const mcpServerId = c.req.param('id')
-  const server = await prisma.mcpServer.findFirst({ where: { organizationId, slug: mcpServerId }, select: { url: true } })
-  const tools = await prisma.mcpToolCatalogEntry.findMany({
-    where: { organizationId, mcpServerId, retiredAt: null },
-    orderBy: { toolName: 'asc' },
-    select: {
-      toolName: true,
-      description: true,
-      inputSchema: true,
-      readOnlyHint: true,
-      destructiveHint: true,
-      firstSeenAt: true,
-      lastSeenAt: true,
-    },
-  })
+  const server = await orm.McpServer.where({ organizationId, slug: mcpServerId }).select('url').first()
+  const tools = await orm.McpToolCatalogEntry.where({ organizationId, mcpServerId, retiredAt: null })
+    .select('toolName', 'description', 'inputSchema', 'readOnlyHint', 'destructiveHint', 'firstSeenAt', 'lastSeenAt')
+    .orderBy((t) => t.toolName.asc())
+    .all()
   return c.json({
     mcpServerId,
     tools: tools.map((t) => ({ ...t, unannotated: t.readOnlyHint === null && t.destructiveHint === null, offByDefault: offByDefault(server?.url, t.toolName) })),
@@ -92,16 +84,19 @@ toolCatalog.get('/v1/tool-catalog-changes', async (c) => {
   const { organizationId } = c.get('member')
   const all = c.req.query('all') === '1'
   const mcpServerId = c.req.query('mcpServerId')
-  const changes = await prisma.mcpToolCatalogChange.findMany({
-    where: { organizationId, ...(all ? {} : { acknowledgedAt: null }), ...(mcpServerId ? { mcpServerId } : {}) },
-    orderBy: { detectedAt: 'desc' },
-    take: 200,
+  const changes = await orm.McpToolCatalogChange.where({
+    organizationId,
+    ...(all ? {} : { acknowledgedAt: null }),
+    ...(mcpServerId ? { mcpServerId } : {}),
   })
+    .orderBy((ch) => ch.detectedAt.desc())
+    .limit(200)
+    .all()
   const ids = [...new Set(changes.flatMap((ch) => [ch.beforeEntryId, ch.afterEntryId]).filter((id): id is string => !!id))]
-  const entries = await prisma.mcpToolCatalogEntry.findMany({
-    where: { id: { in: ids }, organizationId },
-    select: { id: true, description: true, inputSchema: true, readOnlyHint: true, destructiveHint: true },
-  })
+  const entries = await orm.McpToolCatalogEntry.where({ organizationId })
+    .where((e) => e.id.in(ids))
+    .select('id', 'description', 'inputSchema', 'readOnlyHint', 'destructiveHint')
+    .all()
   const byId = new Map(entries.map((e) => [e.id, e]))
   return c.json({
     changes: changes.map((ch) => ({
@@ -122,10 +117,11 @@ toolCatalog.get('/v1/mcp-servers/:id/tool-changes', async (c) => {
   const { organizationId } = c.get('member')
   const mcpServerId = c.req.param('id')
   const changes = (await loadToolChanges(organizationId, mcpServerId)).get(mcpServerId) ?? []
-  const entries = await prisma.mcpToolCatalogEntry.findMany({
-    where: { organizationId, id: { in: changes.flatMap((ch) => [ch.beforeId, ch.afterId]).filter((id): id is string => !!id) } },
-    select: { id: true, description: true, inputSchema: true, schemaHash: true, readOnlyHint: true, destructiveHint: true },
-  })
+  const ids = changes.flatMap((ch) => [ch.beforeId, ch.afterId]).filter((id): id is string => !!id)
+  const entries = await orm.McpToolCatalogEntry.where({ organizationId })
+    .where((e) => e.id.in(ids))
+    .select('id', 'description', 'inputSchema', 'schemaHash', 'readOnlyHint', 'destructiveHint')
+    .all()
   const byId = new Map(entries.map((e) => [e.id, e]))
   return c.json({
     mcpServerId,
@@ -156,11 +152,10 @@ toolCatalog.post('/v1/tool-catalog-changes/acknowledge', async (c) => {
   const parsed = acknowledgeBody.safeParse(await c.req.json().catch(() => null))
   if (!parsed.success) return c.json({ error: 'invalid_request', issues: parsed.error.issues }, 400)
   const { mcpServerId, changeIds } = parsed.data
-  const reviewed = await prisma.mcpToolCatalogChange.updateManyAndReturn({
-    where: { id: { in: changeIds }, organizationId: member.organizationId, mcpServerId, acknowledgedAt: null },
-    data: { acknowledgedAt: new Date(), acknowledgedByMemberId: member.memberId },
-    select: { toolName: true },
-  })
+  const reviewed = await orm.McpToolCatalogChange.where({ organizationId: member.organizationId, mcpServerId, acknowledgedAt: null })
+    .where((ch) => ch.id.in(changeIds))
+    .select('toolName')
+    .updateAll({ acknowledgedAt: new Date(), acknowledgedByMemberId: member.memberId })
   if (reviewed.length > 0) {
     await audit({
       organizationId: member.organizationId,
@@ -181,9 +176,9 @@ toolCatalog.post('/v1/tool-catalog-changes/:id/acknowledge', async (c) => {
   }
   const member = c.get('member')
   const id = c.req.param('id')
-  const { count } = await prisma.mcpToolCatalogChange.updateMany({
-    where: { id, organizationId: member.organizationId, acknowledgedAt: null },
-    data: { acknowledgedAt: new Date(), acknowledgedByMemberId: member.memberId },
+  const count = await orm.McpToolCatalogChange.where({ id, organizationId: member.organizationId, acknowledgedAt: null }).updateAndCount({
+    acknowledgedAt: new Date(),
+    acknowledgedByMemberId: member.memberId,
   })
   if (count === 0) return c.json({ error: 'not_found' }, 404)
   await audit({

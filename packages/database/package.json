@@ -1,0 +1,23 @@
+{
+  "name": "@checkrail-ai/database",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "description": "The Prisma 8 client of the API and the gateway, and the queries they share",
+  "exports": {
+    ".": "./src/index.ts",
+    "./governance": "./src/governance.ts"
+  },
+  "scripts": {
+    "db:generate": "prisma contract emit"
+  },
+  "dependencies": {
+    "@checkrail-ai/mcp-governance": "*",
+    "@prisma/orm-postgres": "^8.0.1",
+    "dotenv": "^18.0.10"
+  },
+  "devDependencies": {
+    "prisma": "^8.0.1"
+  }
+}

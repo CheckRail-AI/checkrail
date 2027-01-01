@@ -27,6 +27,7 @@
     "@prisma/client": "^7.10.0",
     "@checkrail-ai/adapters-shared": "*",
     "@checkrail-ai/credential-broker": "*",
+    "@checkrail-ai/database": "*",
     "@checkrail-ai/inventory-schema": "*",
     "@checkrail-ai/manifest-schema": "*",
     "@checkrail-ai/mcp-governance": "*",

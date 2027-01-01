@@ -1,3 +1,4 @@
+import { policyStore } from "@checkrail-ai/database/governance";
 import { memberTeamIds as loadMemberTeamIds } from "@checkrail-ai/mcp-governance/policy-store";
 import { prisma } from "../db.js";
 import { hostedRedirectUris, isNativeRedirect, publicMcpClients, validateRedirectUri } from "./mcp-oauth.js";
@@ -172,7 +173,7 @@ export async function agentClientVerdictFor(
 ): Promise<AllowlistVerdict> {
   const [{ enabled, entries }, memberTeamIds] = await Promise.all([
     loadAllowlist(organizationId),
-    loadMemberTeamIds(prisma, organizationId, memberId),
+    loadMemberTeamIds(policyStore, organizationId, memberId),
   ]);
   return agentClientVerdict({ organizationId, enabled, entries, identity, memberTeamIds });
 }

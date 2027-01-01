@@ -8,8 +8,8 @@ import { Client } from 'pg'
 // depends on the client under test.
 process.env.DEVICE_JWT_SECRET ??= 'test-device-secret-000000000000000'
 
-const { db } = await import('../src/db.js')
-const { apiKeyStore, catalogPinStore, catalogStore, policyStore } = await import('../src/governance.js')
+const { db } = await import('@checkrail-ai/database')
+const { apiKeyStore, catalogPinStore, catalogStore, policyStore } = await import('@checkrail-ai/database/governance')
 const { authenticateMemberApiKey, generateMemberApiKey } = await import('@checkrail-ai/mcp-governance/api-key')
 const { recordToolCatalog } = await import('@checkrail-ai/mcp-governance/catalog-store')
 const { loadPinnedToolAnnotations, loadToolPolicy } = await import('@checkrail-ai/mcp-governance/policy-store')
@@ -184,7 +184,7 @@ test('device sessions, grants, roles and seats read back what is stored', async 
 
 test('tool policy covers the Member, their Teams and agent clients, not other Teams', async () => {
   const entry = `entry-${id}`
-  await insert('agentClientAllowlistEntry', { id: entry, organizationId: org, kind: 'client_target', value: 'cursor', updatedAt: PAST })
+  await insert('agentClientAllowlistEntry', { id: entry, organizationId: org, kind: 'client_target', value: 'cursor', status: 'pending', updatedAt: PAST })
   const rule = (n: string, subjectKind: string, subjectId: string) =>
     insert('toolPolicyRule', {
       id: `${n}-${id}`, organizationId: org, mcpServerId: 'jira', selectorKind: 'name', toolName: 'delete', subjectKind, subjectId, effect: 'deny', updatedAt: PAST,
@@ -195,7 +195,7 @@ test('tool policy covers the Member, their Teams and agent clients, not other Te
   await rule('4', 'agent_client', entry)
   const policy = await loadToolPolicy(policyStore, { organizationId: org, memberId: member, caller: { clientTarget: 'cursor' } })
   assert.deepEqual(policy.rules.map((r) => r.id), [`1-${id}`, `2-${id}`, `4-${id}`])
-  assert.deepEqual(policy.subject, { teamIds: [team], agentClientIds: [entry] })
+  assert.deepEqual(policy.subject, { teamIds: [team], agentClientIds: [entry] }, 'a pending or blocked AI tool still matches its rules')
   assert.deepEqual(await policyStore.teamIds('another-org', member), [])
   assert.deepEqual((await policyStore.rules(org, [])).map((r) => r.id), [`1-${id}`, `4-${id}`])
 })

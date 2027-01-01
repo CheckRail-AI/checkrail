@@ -19,8 +19,8 @@ import { brokeredToken } from '../upstream/broker.js'
 import { resolveOrgServers, type OrgServer, type UpstreamConfig } from '../upstream/resolve.js'
 import { normalizeMcpResponse } from './ingress.js'
 import { loadPinnedToolAnnotations, loadToolPolicy } from '@checkrail-ai/mcp-governance/policy-store'
-import { orm } from '../db.js'
-import { catalogPinStore, policyStore } from '../governance.js'
+import { orm } from '@checkrail-ai/database'
+import { catalogPinStore, policyStore } from '@checkrail-ai/database/governance'
 import {
   callAndRecord,
   catalogTools,

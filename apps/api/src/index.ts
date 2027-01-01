@@ -1,5 +1,6 @@
 import { serve } from '@hono/node-server'
 import { buildApp } from './app.js'
+import { db } from '@checkrail-ai/database'
 import { prismaBase } from './db.js'
 import { env } from './env.js'
 import { backfillConnectorsOnce } from './lib/connectors.js'
@@ -38,7 +39,7 @@ async function main() {
   // (Traefik retries them on the new container), let requests in flight finish, close
   // keep-alive connections as they go idle, and exit as soon as nothing is left.
   process.once('SIGTERM', () => {
-    server.close(() => void prismaBase.$disconnect().finally(() => process.exit(0)))
+    server.close(() => void Promise.allSettled([prismaBase.$disconnect(), db.close()]).finally(() => process.exit(0)))
     if ('closeIdleConnections' in server) setInterval(() => server.closeIdleConnections(), 100).unref()
     setTimeout(() => {
       console.warn('[api] requests still open 25 s after SIGTERM, exiting anyway')

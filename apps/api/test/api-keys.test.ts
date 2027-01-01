@@ -71,6 +71,8 @@ describe('Member API keys (HTTP + Postgres)', () => {
 
     const list = (await (await call('GET', '/v1/me/api-keys')).json()) as { keys: Record<string, unknown>[] }
     assert.equal(list.keys.length, 1)
+    const [listed] = ((await (await call('GET', '/v1/api-keys')).json()) as { keys: Record<string, unknown>[] }).keys
+    assert.deepEqual([listed!.memberId, listed!.memberName, listed!.memberEmail, listed!.lastUsedAt], [memberId, 'Owner', `owner-${run}@apikey.test`, null])
     assert.ok(!JSON.stringify(list).includes(key), 'the value is never listed')
     const audit = await prisma.auditLog.findMany({ where: { organizationId } })
     assert.ok(!JSON.stringify(audit).includes(key), 'or audited')

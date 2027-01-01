@@ -26,6 +26,7 @@ COPY apps/api/package.json apps/api/
 COPY packages/manifest-schema/package.json packages/manifest-schema/
 COPY packages/credential-broker/package.json packages/credential-broker/
 COPY packages/mcp-governance/package.json packages/mcp-governance/
+COPY packages/database/package.json packages/database/
 COPY packages/inventory-schema/package.json packages/inventory-schema/
 COPY packages/adapters-shared/package.json packages/adapters-shared/
 COPY packages/adapters-cursor/package.json packages/adapters-cursor/
@@ -54,6 +55,8 @@ RUN --mount=type=cache,id=npm-${TARGETARCH},target=/root/.npm,sharing=locked \
 FROM deps-dev AS generate
 COPY apps/api/prisma apps/api/prisma
 COPY apps/api/prisma.config.ts apps/api/
+COPY packages/database/prisma.config.ts packages/database/
+RUN npm run db:generate --workspace=@checkrail-ai/database
 RUN DATABASE_URL=postgresql://build:build@localhost:5432/build?schema=public \
     npm run db:generate --workspace=@checkrail-ai/api
 
@@ -94,6 +97,8 @@ COPY apps/api/prisma.config.ts apps/api/
 COPY packages/manifest-schema ./packages/manifest-schema
 COPY packages/credential-broker ./packages/credential-broker
 COPY packages/mcp-governance ./packages/mcp-governance
+COPY packages/database ./packages/database
+COPY --from=generate /app/packages/database/src/generated ./packages/database/src/generated
 COPY packages/inventory-schema ./packages/inventory-schema
 COPY packages/adapters-shared ./packages/adapters-shared
 COPY packages/adapters-cursor ./packages/adapters-cursor

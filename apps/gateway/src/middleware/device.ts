@@ -1,5 +1,5 @@
 import type { MiddlewareHandler } from 'hono'
-import { db, orm, prepared, text } from '../db.js'
+import { db, orm, prepared, text } from '@checkrail-ai/database'
 import { expiredDeviceAccessToken, verifyDeviceAccessToken, type DeviceAccessClaims } from '../lib/tokens.js'
 import { cachedPlanRefusal } from '../lib/plan-access.js'
 

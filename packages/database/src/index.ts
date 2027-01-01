@@ -1,19 +1,25 @@
+import 'dotenv/config'
 import type { Scalars } from '@prisma/orm-postgres/components/runtime'
 import postgres from '@prisma/orm-postgres/runtime'
 import { contractFromJson } from '@prisma/orm-postgres/static'
-import { env } from './env.js'
 import type { Contract, Models } from './generated/contract.js'
 import contractJson from './generated/contract.json' with { type: 'json' }
+
+export { and, or } from '@prisma/orm-postgres/orm-client'
+export type { Models }
 
 /** What a connector's definition needs. Decoding every column of every row is what costs time in a list. */
 export const CONNECTOR_FIELDS = ['slug', 'name', 'url', 'transport', 'authType', 'scopes', 'headerNames', 'status'] as const
 export type ConnectorRow = Pick<Models.public_McpServer, (typeof CONNECTOR_FIELDS)[number]>
 export type OrganizationCommercial = Scalars<Models.public_OrganizationCommercial>
 
-/** Prisma 8, while the API and the migrations stay on Prisma 7 (docs/migrations.md). */
+const url = process.env.DATABASE_URL
+if (!url) throw new Error('DATABASE_URL is required')
+
+/** Prisma 8: the gateway, and the parts of the API that moved. Migrations stay on Prisma 7 (docs/migrations.md). */
 export const db = postgres({
   contract: contractFromJson<Contract>(contractJson),
-  url: env.databaseUrl,
+  url,
   log: {
     info: (event) => console.info(event),
     // Prisma 8 signs a database it migrates. Prisma 7 migrates this one, so a missing signature is expected.

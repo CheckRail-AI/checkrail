@@ -1,5 +1,3 @@
-// Type-only: erased at runtime. The API passes its Prisma 7 client, the gateway (Prisma 8) a PolicyStore.
-import type { PrismaClient } from '../../../apps/api/src/generated/client.js'
 import {
   hasCallerAttribution,
   matchingAgentClientIds,
@@ -10,9 +8,6 @@ import {
   type PolicyRule,
   type PolicySubject,
 } from './policy.js'
-
-type Db = Pick<PrismaClient, 'toolPolicyRule' | 'member' | 'teamMember' | 'agentClientAllowlistEntry'>
-type CatalogPinDb = Pick<PrismaClient, 'mcpToolCatalogEntry' | 'mcpToolCatalogChange'>
 
 interface PolicyRuleRow {
   id: string
@@ -45,58 +40,6 @@ export interface CatalogPinStore {
   entriesById(organizationId: string, ids: string[]): Promise<({ id: string } & PinnedToolAnnotations)[]>
 }
 
-const prisma7Policy = (db: Db): PolicyStore => ({
-  async teamIds(organizationId, memberId) {
-    const member = await db.member.findFirst({ where: { id: memberId, organizationId }, select: { userId: true } })
-    if (!member) return []
-    const rows = await db.teamMember.findMany({
-      where: { userId: member.userId, team: { organizationId } },
-      select: { teamId: true },
-    })
-    return rows.map((r) => r.teamId)
-  },
-  rules: (organizationId, teamIds) =>
-    db.toolPolicyRule.findMany({
-      where: {
-        organizationId,
-        OR: [{ subjectKind: 'all_members' }, { subjectKind: 'team', subjectId: { in: teamIds } }, { subjectKind: 'agent_client' }],
-      },
-      orderBy: { id: 'asc' },
-    }),
-  agentClients: (organizationId, ids) =>
-    db.agentClientAllowlistEntry.findMany({
-      where: { organizationId, id: { in: ids } },
-      select: { id: true, kind: true, value: true },
-      orderBy: { id: 'asc' },
-    }),
-})
-
-const prisma7Pins = (db: CatalogPinDb): CatalogPinStore => ({
-  activeEntries: (organizationId, mcpServerIds) =>
-    db.mcpToolCatalogEntry.findMany({
-      where: { organizationId, mcpServerId: { in: mcpServerIds }, retiredAt: null },
-      select: { mcpServerId: true, toolName: true, readOnlyHint: true, destructiveHint: true },
-    }),
-  unacknowledgedChanges: (organizationId, mcpServerIds) =>
-    db.mcpToolCatalogChange.findMany({
-      where: {
-        organizationId,
-        mcpServerId: { in: mcpServerIds },
-        acknowledgedAt: null,
-        OR: [{ beforeEntryId: { not: null } }, { afterEntryId: { not: null } }],
-      },
-      select: { mcpServerId: true, toolName: true, beforeEntryId: true, afterEntryId: true },
-      orderBy: { detectedAt: 'asc' },
-    }),
-  entriesById: (organizationId, ids) =>
-    db.mcpToolCatalogEntry.findMany({
-      where: { organizationId, id: { in: ids } },
-      select: { id: true, readOnlyHint: true, destructiveHint: true },
-    }),
-})
-
-const policyStore = (db: Db | PolicyStore): PolicyStore => ('teamIds' in db ? db : prisma7Policy(db))
-
 export function toPolicyRule(row: PolicyRuleRow): PolicyRule {
   return {
     id: row.id,
@@ -110,8 +53,8 @@ export function toPolicyRule(row: PolicyRuleRow): PolicyRule {
 }
 
 /** The Member's Team ids in this org. */
-export async function memberTeamIds(db: Db | PolicyStore, organizationId: string, memberId: string): Promise<string[]> {
-  return policyStore(db).teamIds(organizationId, memberId)
+export async function memberTeamIds(store: PolicyStore, organizationId: string, memberId: string): Promise<string[]> {
+  return store.teamIds(organizationId, memberId)
 }
 
 /**
@@ -121,11 +64,10 @@ export async function memberTeamIds(db: Db | PolicyStore, organizationId: string
  * against the entries.
  */
 export async function memberToolPolicy(
-  db: Db | PolicyStore,
+  store: PolicyStore,
   organizationId: string,
   memberId: string,
 ): Promise<{ rules: PolicyRule[]; agentClients: AgentClientEntryRef[]; teamIds: string[]; serversWithDenyRules: string[] }> {
-  const store = policyStore(db)
   const teamIds = await store.teamIds(organizationId, memberId)
   const rows = await store.rules(organizationId, teamIds)
   const rules = rows.map(toPolicyRule)
@@ -136,10 +78,10 @@ export async function memberToolPolicy(
 
 /** Rules plus the resolved subject for one call: what a chokepoint evaluates. */
 export async function loadToolPolicy(
-  db: Db | PolicyStore,
+  store: PolicyStore,
   input: { organizationId: string; memberId: string; caller: CallingClient | null },
 ): Promise<{ rules: PolicyRule[]; subject: PolicySubject }> {
-  const policy = await memberToolPolicy(db, input.organizationId, input.memberId)
+  const policy = await memberToolPolicy(store, input.organizationId, input.memberId)
   const attributed = hasCallerAttribution(input.caller)
   return {
     rules: policy.rules,
@@ -178,13 +120,12 @@ export function mergePinned(a: PinnedToolAnnotations, b: PinnedToolAnnotations):
  * until security acknowledges them.
  */
 export async function loadPinnedToolAnnotations(
-  db: CatalogPinDb | CatalogPinStore,
+  store: CatalogPinStore,
   organizationId: string,
   mcpServerIds: readonly string[],
 ): Promise<Record<string, Record<string, PinnedToolAnnotations>>> {
   const ids = [...new Set(mcpServerIds)].filter(Boolean)
   if (ids.length === 0) return Object.create(null) as Record<string, Record<string, PinnedToolAnnotations>>
-  const store = 'activeEntries' in db ? db : prisma7Pins(db)
   const [activeEntries, unackedChanges] = await Promise.all([
     store.activeEntries(organizationId, ids),
     store.unacknowledgedChanges(organizationId, ids),

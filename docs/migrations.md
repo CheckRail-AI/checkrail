@@ -22,10 +22,12 @@ migration, merge the migration first and the gateway change in a later PR.
 
 ## Two Prisma versions
 
-The api uses Prisma 7 and owns the schema and every migration. The gateway uses Prisma 8,
-which never migrates: `npm -w @checkrail-ai/gateway run db:generate` turns the same
-`schema.prisma` into the contract its client is typed against. After a schema change, run
-`db:generate` in both apps. Do not run Prisma 8's `db migrate`, `db update` or `db sign`
+The api owns the schema and every migration, on Prisma 7. Queries are moving to Prisma 8,
+which never migrates: the gateway uses it for all of them and the api for some. Its client is
+in `packages/database`, where `npm -w @checkrail-ai/database run db:generate` turns the same
+`schema.prisma` into the contract the client is typed against. After a schema change, run
+`db:generate` in both `@checkrail-ai/api` and `@checkrail-ai/database`. While the api has both
+clients it has two connection pools, of up to 10 connections each. Do not run Prisma 8's `db migrate`, `db update` or `db sign`
 against this database.
 
 ## The rule

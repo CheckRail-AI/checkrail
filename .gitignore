@@ -14,7 +14,7 @@ dist/
 *.jks
 apps/api/.blobs/
 apps/api/src/generated/
-apps/gateway/src/generated/
+packages/database/src/generated/
 apps/desktop/src-tauri/target/
 apps/desktop/src-tauri/gen/
 apps/desktop/src-tauri/binaries/mcp-node-*

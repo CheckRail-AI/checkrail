@@ -202,6 +202,7 @@ npm -w @checkrail-ai/connector-host test
 | `packages/desktop-engine` | Packaged Node 24 scan/apply engine | AGPL-3.0-only |
 | `packages/credential-broker` | Envelope encryption vault (`AES-256-GCM`), upstream OAuth, SSRF guard | AGPL-3.0-only |
 | `packages/mcp-governance` | Deterministic tool policy engine, catalog diffing, member API keys | AGPL-3.0-only |
+| `packages/database` | Prisma 8 client and the queries the API and gateway share | AGPL-3.0-only |
 | `packages/manifest-schema` | Neutral `checkrail/v1` Bundle schema and validator | MIT |
 | `packages/inventory-schema` | Device inventory snapshot types, drift detection, CSV export | MIT |
 | `packages/adapters-*` | Pure parse/render adapters for supported AI Client Targets | MIT |

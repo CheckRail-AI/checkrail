@@ -1,5 +1,3 @@
-// Type-only: erased at runtime. The API passes its Prisma 7 client, the gateway (Prisma 8) a CatalogStore.
-import type { Prisma, PrismaClient } from '../../../apps/api/src/generated/client.js'
 import { listingHash, planCatalog, versionKey, type AdvertisedTool, type CatalogVersion, type PlannedChange } from './catalog.js'
 
 export interface CatalogObservation {
@@ -32,33 +30,6 @@ export interface CatalogStore {
   locked<T>(input: Pick<CatalogObservation, 'organizationId' | 'mcpServerId' | 'proxyMode'>, fn: (tx: CatalogTx) => Promise<T>): Promise<T>
 }
 
-const prisma7Store = (db: PrismaClient): CatalogStore => ({
-  locked: ({ organizationId, mcpServerId, proxyMode }, fn) =>
-    db.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`${organizationId}:${mcpServerId}`}))`
-      return fn({
-        entries: () =>
-          tx.mcpToolCatalogEntry.findMany({
-            where: { organizationId, mcpServerId },
-            select: { id: true, toolName: true, descriptionHash: true, schemaHash: true, retiredAt: true },
-          }),
-        touch: (ids, now) => tx.mcpToolCatalogEntry.updateMany({ where: { id: { in: ids } }, data: { lastSeenAt: now } }),
-        retire: (ids, now) => tx.mcpToolCatalogEntry.updateMany({ where: { id: { in: ids } }, data: { retiredAt: now } }),
-        write: async ({ toolName, descriptionHash, schemaHash, description, inputSchema, readOnlyHint, destructiveHint }, now) => {
-          const key = { organizationId, mcpServerId, toolName, descriptionHash, schemaHash }
-          const row = await tx.mcpToolCatalogEntry.upsert({
-            where: { organizationId_mcpServerId_toolName_descriptionHash_schemaHash: key },
-            create: { ...key, description, inputSchema: inputSchema as Prisma.InputJsonValue, readOnlyHint, destructiveHint, proxyMode },
-            update: { retiredAt: null, lastSeenAt: now },
-            select: { id: true },
-          })
-          return row.id
-        },
-        addChanges: (changes) => tx.mcpToolCatalogChange.createMany({ data: changes.map((c) => ({ organizationId, mcpServerId, ...c })) }),
-      })
-    }),
-})
-
 /**
  * Store one observed tools/list (ADR-0015): new versions are written, known ones
  * touched, vanished ones retired, and every difference under an already-seen
@@ -66,11 +37,10 @@ const prisma7Store = (db: PrismaClient): CatalogStore => ({
  * concurrent requests from recording the same change twice.
  */
 export async function recordToolCatalog(
-  db: PrismaClient | CatalogStore,
+  store: CatalogStore,
   input: CatalogObservation,
   options: { baseline?: boolean } = {},
 ): Promise<{ changes: number }> {
-  const store = 'locked' in db ? db : prisma7Store(db)
   return store.locked(input, async (tx) => {
     const stored = await tx.entries()
     const plan = planCatalog(
@@ -104,7 +74,7 @@ export async function recordToolCatalog(
  * ponytail: the skip cache is per process and unbounded by design (one entry per
  * org × server); a multi-replica gateway records each listing once per replica.
  */
-export function createCatalogRecorder(db: PrismaClient | CatalogStore, options: { ttlMs?: number; log?: (message: string) => void } = {}) {
+export function createCatalogRecorder(store: CatalogStore, options: { ttlMs?: number; log?: (message: string) => void } = {}) {
   const ttlMs = options.ttlMs ?? 60 * 60 * 1000
   const log = options.log ?? ((message: string) => console.warn(message))
   const recent = new Map<string, { hash: string; at: number }>()
@@ -125,7 +95,7 @@ export function createCatalogRecorder(db: PrismaClient | CatalogStore, options: 
         const last = recent.get(key)
         if (last && last.hash === hash && Date.now() - last.at < ttlMs) return Promise.resolve()
         recent.set(key, { hash, at: Date.now() })
-        return recordToolCatalog(db, input).then(() => undefined, onError)
+        return recordToolCatalog(store, input).then(() => undefined, onError)
       } catch (error) {
         onError(error)
         return Promise.resolve()

@@ -6,6 +6,7 @@ process.env.BETTER_AUTH_SECRET ??= 'test-secret'
 process.env.DEVICE_JWT_SECRET ??= 'test-device-secret'
 
 const { prisma } = await import('../src/db.js')
+const { policyStore } = await import('@checkrail-ai/database/governance')
 const { evaluateToolPolicy } = await import('@checkrail-ai/mcp-governance')
 const { loadToolPolicy, memberToolPolicy } = await import('@checkrail-ai/mcp-governance/policy-store')
 
@@ -47,7 +48,7 @@ after(async () => {
 })
 
 test('a device gets its Member’s rules only: other Teams’ rules stay server-side', async () => {
-  const policy = await memberToolPolicy(prisma, organizationId, memberId)
+  const policy = await memberToolPolicy(policyStore, organizationId, memberId)
   assert.deepEqual(policy.teamIds, [support])
   assert.equal(policy.rules.some((r) => r.subjectId === sales), false)
   assert.equal(policy.rules.length, 5)
@@ -58,15 +59,15 @@ test('a device gets its Member’s rules only: other Teams’ rules stay server-
 test('the tool policy demo end to end: Support may write; the agent_client rule binds only its client', async () => {
   const write = { name: 'create_issue', annotations: { readOnlyHint: false } }
   const nuke = { name: 'delete_issue', annotations: { destructiveHint: true } }
-  const viaCursor = await loadToolPolicy(prisma, { organizationId, memberId, caller: { clientTarget: 'cursor' } })
+  const viaCursor = await loadToolPolicy(policyStore, { organizationId, memberId, caller: { clientTarget: 'cursor' } })
   assert.equal(evaluateToolPolicy(viaCursor.rules, 'jira', write, viaCursor.subject).effect, 'allow', 'Support team exception')
   assert.equal(evaluateToolPolicy(viaCursor.rules, 'jira', nuke, viaCursor.subject).effect, 'allow')
-  const viaClaude = await loadToolPolicy(prisma, { organizationId, memberId, caller: { clientTarget: 'claude-code' } })
+  const viaClaude = await loadToolPolicy(policyStore, { organizationId, memberId, caller: { clientTarget: 'claude-code' } })
   assert.deepEqual(viaClaude.subject.agentClientIds, [claudeEntry])
   assert.equal(evaluateToolPolicy(viaClaude.rules, 'jira', nuke, viaClaude.subject).effect, 'deny', 'a name rule beats the Team’s `*`')
   // Leave Support: back to read-only.
   await prisma.teamMember.deleteMany({ where: { userId } })
-  const plain = await loadToolPolicy(prisma, { organizationId, memberId, caller: null })
+  const plain = await loadToolPolicy(policyStore, { organizationId, memberId, caller: null })
   assert.equal(evaluateToolPolicy(plain.rules, 'jira', write, plain.subject).effect, 'deny')
   assert.equal(evaluateToolPolicy(plain.rules, 'jira', { name: 'list_issues', annotations: { readOnlyHint: true } }, plain.subject).effect, 'allow')
 })

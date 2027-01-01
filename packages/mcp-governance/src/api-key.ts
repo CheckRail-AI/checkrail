@@ -1,6 +1,4 @@
 import { createHash, randomBytes } from 'node:crypto'
-// Type-only: erased at runtime. The API passes its Prisma 7 client, the gateway (Prisma 8) an ApiKeyStore.
-import type { PrismaClient } from '../../../apps/api/src/generated/client.js'
 
 /**
  * Member API keys for the Org endpoint (ADR-0025). The API issues them
@@ -19,8 +17,6 @@ export const API_KEY_CLIENT_NAME = 'API key'
 /** Don't write `lastUsedAt` on every call: once a minute is enough to show "last used". */
 const TOUCH_INTERVAL_MS = 60_000
 
-type Db = Pick<PrismaClient, 'memberApiKey' | 'organizationSettings'>
-
 /** The queries behind a key check. */
 export interface ApiKeyStore {
   findKey(keyHash: string): Promise<{
@@ -35,25 +31,6 @@ export interface ApiKeyStore {
   keysEnabled(organizationId: string): Promise<boolean>
   touch(id: string, now: Date): Promise<unknown>
 }
-
-const prisma7Store = (db: Db): ApiKeyStore => ({
-  findKey: (keyHash) =>
-    db.memberApiKey.findUnique({
-      where: { keyHash },
-      select: {
-        id: true,
-        organizationId: true,
-        memberId: true,
-        expiresAt: true,
-        revokedAt: true,
-        lastUsedAt: true,
-        member: { select: { active: true, organizationId: true } },
-      },
-    }),
-  keysEnabled: async (organizationId) =>
-    (await db.organizationSettings.findUnique({ where: { organizationId }, select: { memberApiKeysEnabled: true } }))?.memberApiKeysEnabled ?? false,
-  touch: (id, now) => db.memberApiKey.update({ where: { id }, data: { lastUsedAt: now } }),
-})
 
 export function isMemberApiKey(token: string): boolean {
   return token.startsWith(MEMBER_API_KEY_PREFIX)
@@ -81,13 +58,12 @@ export interface MemberApiKeyPrincipal {
  * and the org still allows keys. Anything else is null.
  */
 export async function authenticateMemberApiKey(
-  db: Db | ApiKeyStore,
+  store: ApiKeyStore,
   token: string,
   organizationId?: string,
   now = new Date(),
 ): Promise<MemberApiKeyPrincipal | null> {
   if (!isMemberApiKey(token)) return null
-  const store = 'findKey' in db ? db : prisma7Store(db)
   const row = await store.findKey(hashMemberApiKey(token))
   if (
     !row ||

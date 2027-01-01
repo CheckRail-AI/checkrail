@@ -71,7 +71,7 @@ if [ "$SKIP_INFRA" = false ]; then
   step "Database migrations"
   npm -w @checkrail-ai/api run db:deploy
   npm -w @checkrail-ai/api run db:generate
-  npm -w @checkrail-ai/gateway run db:generate
+  npm -w @checkrail-ai/database run db:generate
 fi
 
 if [ -f apps/api/.env ]; then ensure_mcp_key; fi

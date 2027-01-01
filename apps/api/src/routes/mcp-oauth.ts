@@ -7,6 +7,7 @@ import {
   env,
   REFRESH_TOKEN_TTL_DAYS,
 } from "../env.js";
+import { policyStore } from "@checkrail-ai/database/governance";
 import { offByDefault, policySummary } from "@checkrail-ai/mcp-governance";
 import { loadToolPolicy } from "@checkrail-ai/mcp-governance/policy-store";
 import {
@@ -349,7 +350,7 @@ async function orgConsentDetails(
   const [teams, { entries }, policy, catalog, apps] = await Promise.all([
     prisma.teamMember.findMany({ where: { userId: member.userId, team: { organizationId } }, select: { team: { select: { name: true } } } }),
     loadAllowlist(organizationId),
-    loadToolPolicy(prisma, {
+    loadToolPolicy(policyStore, {
       organizationId,
       memberId,
       caller: { clientId: context.client.clientId, clientTarget: identity.clientTarget, redirectUri: request.redirectUri },
