@@ -11,7 +11,7 @@ import { env } from '../env.js'
 import { createOrgEndpointFactory, withBrokeredTokens } from './org-endpoint.js'
 import { calledToolName } from '@checkrail-ai/mcp-governance'
 import { loadPinnedToolAnnotations, loadToolPolicy } from '@checkrail-ai/mcp-governance/policy-store'
-import { prisma } from '../db.js'
+import { catalogPinStore, policyStore } from '../governance.js'
 import { createProxyFactory, type ToolPolicyContext } from './proxy-factory.js'
 import { ingressMetadataFromRequest } from './telemetry.js'
 
@@ -124,12 +124,12 @@ export async function handleMcpIngress(c: Context, mcpServerId: string): Promise
   if (attribution) ingress.clientTarget = attribution.clientTarget
   // ADR-0021: an unattributed call fails closed whenever any agent_client deny rule applies.
   const [policy, pinnedAnnotations] = await Promise.all([
-    loadToolPolicy(prisma, {
+    loadToolPolicy(policyStore, {
       organizationId: orgId,
       memberId: device.memberId,
       caller: attribution ? { clientId: attribution.oauthClientId, clientTarget: attribution.clientTarget } : null,
     }),
-    loadPinnedToolAnnotations(prisma, orgId, [mcpServerId]),
+    loadPinnedToolAnnotations(catalogPinStore, orgId, [mcpServerId]),
   ])
   const calledTool = calledToolName(parsedBody)
   const upstreamClients: Client[] = []

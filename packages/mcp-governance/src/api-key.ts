@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto'
-// Type-only: erased at runtime, so the API and gateway each pass their own client.
+// Type-only: erased at runtime. The API passes its Prisma 7 client, the gateway (Prisma 8) an ApiKeyStore.
 import type { PrismaClient } from '../../../apps/api/src/generated/client.js'
 
 /**
@@ -20,6 +20,40 @@ export const API_KEY_CLIENT_NAME = 'API key'
 const TOUCH_INTERVAL_MS = 60_000
 
 type Db = Pick<PrismaClient, 'memberApiKey' | 'organizationSettings'>
+
+/** The queries behind a key check. */
+export interface ApiKeyStore {
+  findKey(keyHash: string): Promise<{
+    id: string
+    organizationId: string
+    memberId: string
+    expiresAt: Date | null
+    revokedAt: Date | null
+    lastUsedAt: Date | null
+    member: { active: boolean; organizationId: string } | null
+  } | null>
+  keysEnabled(organizationId: string): Promise<boolean>
+  touch(id: string, now: Date): Promise<unknown>
+}
+
+const prisma7Store = (db: Db): ApiKeyStore => ({
+  findKey: (keyHash) =>
+    db.memberApiKey.findUnique({
+      where: { keyHash },
+      select: {
+        id: true,
+        organizationId: true,
+        memberId: true,
+        expiresAt: true,
+        revokedAt: true,
+        lastUsedAt: true,
+        member: { select: { active: true, organizationId: true } },
+      },
+    }),
+  keysEnabled: async (organizationId) =>
+    (await db.organizationSettings.findUnique({ where: { organizationId }, select: { memberApiKeysEnabled: true } }))?.memberApiKeysEnabled ?? false,
+  touch: (id, now) => db.memberApiKey.update({ where: { id }, data: { lastUsedAt: now } }),
+})
 
 export function isMemberApiKey(token: string): boolean {
   return token.startsWith(MEMBER_API_KEY_PREFIX)
@@ -47,43 +81,29 @@ export interface MemberApiKeyPrincipal {
  * and the org still allows keys. Anything else is null.
  */
 export async function authenticateMemberApiKey(
-  db: Db,
+  db: Db | ApiKeyStore,
   token: string,
   organizationId?: string,
   now = new Date(),
 ): Promise<MemberApiKeyPrincipal | null> {
   if (!isMemberApiKey(token)) return null
-  const row = await db.memberApiKey.findUnique({
-    where: { keyHash: hashMemberApiKey(token) },
-    select: {
-      id: true,
-      organizationId: true,
-      memberId: true,
-      expiresAt: true,
-      revokedAt: true,
-      lastUsedAt: true,
-      member: { select: { active: true, organizationId: true } },
-    },
-  })
+  const store = 'findKey' in db ? db : prisma7Store(db)
+  const row = await store.findKey(hashMemberApiKey(token))
   if (
     !row ||
     row.revokedAt ||
     (row.expiresAt && row.expiresAt <= now) ||
     (organizationId !== undefined && row.organizationId !== organizationId) ||
-    row.member.organizationId !== row.organizationId ||
+    row.member?.organizationId !== row.organizationId ||
     !row.member.active
   ) {
     return null
   }
-  const settings = await db.organizationSettings.findUnique({
-    where: { organizationId: row.organizationId },
-    select: { memberApiKeysEnabled: true },
-  })
-  if (!settings?.memberApiKeysEnabled) return null
+  if (!(await store.keysEnabled(row.organizationId))) return null
 
   if (!row.lastUsedAt || now.getTime() - row.lastUsedAt.getTime() > TOUCH_INTERVAL_MS) {
-    void db.memberApiKey
-      .update({ where: { id: row.id }, data: { lastUsedAt: now } })
+    void store
+      .touch(row.id, now)
       .catch((error: unknown) => console.warn('[api-key] lastUsedAt update failed:', error))
   }
   return { apiKeyId: row.id, organizationId: row.organizationId, memberId: row.memberId }

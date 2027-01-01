@@ -1,10 +1,10 @@
 # syntax=docker/dockerfile:1
 # MCP gateway — Coolify (build pack: Dockerfile) and self-hosted / compose image.
-# Shares the API's Prisma schema (local_proxy for self-hosted).
+# Reads the API's Prisma schema (local_proxy for self-hosted).
 # Build context: the repo root.   docker build -f apps/gateway/Dockerfile -t checkrail-gateway .
 #
 # Layer order and the cache mount: see apps/api/Dockerfile. node_modules comes first,
-# then the generated client, then sources.
+# then the generated contract, then sources.
 
 FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS base
 RUN npm i -g npm@12.2.0
@@ -22,22 +22,18 @@ ARG TARGETARCH
 RUN --mount=type=cache,id=npm-${TARGETARCH},target=/root/.npm,sharing=locked \
     npm ci --workspace=@checkrail-ai/gateway --include-workspace-root --omit=dev
 
-# Not shipped: a source of tsx/esbuild, and of the Prisma CLI (an api devDependency) for `generate`.
-# The api manifest is only here: with it present even `--omit=dev` installs the Prisma
-# CLI tree (+100 MB), which the gateway does not run.
+# Not shipped: a source of tsx/esbuild, and of the Prisma 8 CLI for `generate`.
 FROM manifests AS deps-dev
 ARG TARGETARCH
-COPY apps/api/package.json apps/api/
 RUN --mount=type=cache,id=npm-${TARGETARCH},target=/root/.npm,sharing=locked \
-    npm ci --workspace=@checkrail-ai/gateway --workspace=@checkrail-ai/api --include-workspace-root
+    npm ci --workspace=@checkrail-ai/gateway --include-workspace-root
 
-# The client is written to apps/api/src/generated, outside node_modules: generated here
-# and copied, this layer only changes with the schema.
+# The Prisma 8 contract of the API's schema. Generated here and copied: this layer only
+# changes with the schema.
 FROM deps-dev AS generate
-COPY apps/api/prisma apps/api/prisma
-COPY apps/api/prisma.config.ts apps/api/
-RUN DATABASE_URL=postgresql://build:build@localhost:5432/build?schema=public \
-    npm run db:generate --workspace=@checkrail-ai/gateway
+COPY apps/api/prisma/schema.prisma apps/api/prisma/
+COPY apps/gateway/prisma.config.ts apps/gateway/
+RUN npm run db:generate --workspace=@checkrail-ai/gateway
 
 FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS runtime
 LABEL org.opencontainers.image.source="https://github.com/CheckRail-AI/checkrail" \
@@ -61,11 +57,11 @@ RUN --mount=type=bind,source=scripts/third-party-notices.mjs,target=/tmp/notices
     --mount=type=bind,source=THIRD_PARTY_NOTICES.md,target=/tmp/notices/THIRD_PARTY_NOTICES.md \
     node /tmp/notices/scripts/third-party-notices.mjs --installed --out THIRD_PARTY_NOTICES.txt
 
-COPY --from=generate /app/apps/api/src/generated ./apps/api/src/generated
 COPY packages/manifest-schema ./packages/manifest-schema
 COPY packages/credential-broker ./packages/credential-broker
 COPY packages/mcp-governance ./packages/mcp-governance
 COPY --chmod=755 apps/gateway/docker-entrypoint.sh /entrypoint.sh
+COPY --from=generate /app/apps/gateway/src/generated ./apps/gateway/src/generated
 COPY apps/gateway/src ./apps/gateway/src
 # What the console's About dialog shows. Last, so a new commit rebuilds no other layer.
 COPY version.txt ./

@@ -1,5 +1,5 @@
 import type { MiddlewareHandler } from 'hono'
-import { prisma } from '../db.js'
+import { db, orm, prepared, text } from '../db.js'
 import { expiredDeviceAccessToken, verifyDeviceAccessToken, type DeviceAccessClaims } from '../lib/tokens.js'
 import { cachedPlanRefusal } from '../lib/plan-access.js'
 
@@ -37,24 +37,27 @@ export type LiveDeviceSessionResult =
   | { ok: true; deviceId: string }
   | { ok: false; status: 401 | 409; error: 'token_revoked' | 'access_revoked' | 'invalid_token' | 'device_not_registered' }
 
+const deviceToken = prepared(
+  db.prepare({ id: text }, (p) =>
+    orm.DeviceToken.where((t) => t.id.eq(p.id)).select('revokedAt', 'expiresAt', 'deviceId', 'memberId', 'organizationId').prepared.first(),
+  ),
+)
+const member = prepared(
+  db.prepare({ id: text }, (p) => orm.Member.where((m) => m.id.eq(p.id)).select('active', 'organizationId').prepared.first()),
+)
+const device = prepared(
+  db.prepare({ id: text }, (p) => orm.Device.where((d) => d.id.eq(p.id)).select('revokedAt', 'organizationId', 'memberId').prepared.first()),
+)
+
 export const defaultDeviceSessionDeps: LiveDeviceSessionDeps = {
-  loadDeviceToken: (id) =>
-    prisma.deviceToken.findUnique({
-      where: { id },
-      select: { revokedAt: true, expiresAt: true, deviceId: true, memberId: true, organizationId: true },
-    }),
-  loadMember: (id) =>
-    prisma.member.findUnique({
-      where: { id },
-      select: { active: true, organizationId: true },
-    }),
-  loadDevice: (id) =>
-    prisma.device.findUnique({
-      where: { id },
-      select: { revokedAt: true, organizationId: true, memberId: true },
-    }),
+  loadDeviceToken: (id) => deviceToken({ id }),
+  loadMember: (id) => member({ id }),
+  loadDevice: (id) => device({ id }),
   hasLiveDeviceToken: async (family, now) =>
-    (await prisma.deviceToken.findFirst({ where: { ...family, revokedAt: null, expiresAt: { gt: now } }, select: { id: true } })) !== null,
+    (await orm.DeviceToken.where({ ...family, revokedAt: null })
+      .where((t) => t.expiresAt.gt(now))
+      .select('id')
+      .first()) !== null,
 }
 
 /**

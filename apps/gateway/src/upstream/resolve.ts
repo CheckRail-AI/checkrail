@@ -7,9 +7,10 @@ import {
   type McpServer,
   type UpstreamAuth,
 } from '@checkrail-ai/manifest-schema'
-import { prisma } from '../db.js'
+import { and, or } from '@prisma/orm-postgres/orm-client'
+import { CONNECTOR_FIELDS, db, orm, prepared, text, textList, texts, type ConnectorRow } from '../db.js'
+import { orgMember, teamIdsOfUser } from '../governance.js'
 import type { SkillPackRef } from '../mcp/skills.js'
-import type { McpServer as ConnectorRow } from '../../../api/src/generated/client.js'
 
 export interface UpstreamConfig {
   id: string
@@ -66,13 +67,14 @@ export function upstreamFromManifest(server: McpServer): UpstreamConfig {
 }
 
 export function connectorDefinition(row: ConnectorRow): ConnectorDefinition {
+  const scopes = textList(row.scopes)
   const auth: ConnectorDefinition['auth'] =
     row.authType === 'oauth'
-      ? { type: 'oauth', ...(row.scopes.length > 0 ? { scopes: row.scopes } : {}) }
+      ? { type: 'oauth', ...(scopes.length > 0 ? { scopes } : {}) }
       : row.authType === 'client_credentials'
-        ? { type: 'client_credentials', ...(row.scopes.length > 0 ? { scopes: row.scopes } : {}) }
+        ? { type: 'client_credentials', ...(scopes.length > 0 ? { scopes } : {}) }
         : row.authType === 'static_headers'
-          ? { type: 'static_headers', headerNames: row.headerNames }
+          ? { type: 'static_headers', headerNames: textList(row.headerNames) }
           : { type: 'none' }
   return {
     slug: row.slug,
@@ -83,44 +85,62 @@ export function connectorDefinition(row: ConnectorRow): ConnectorDefinition {
   }
 }
 
+const syncAssignments = prepared(
+  db.prepare({ organizationId: text, teamIds: texts }, (p) =>
+    orm.SyncAssignment.where((a) => a.organizationId.eq(p.organizationId))
+      .where((a) => or(a.targetType.eq('all_members'), and(a.targetType.eq('team'), a.targetId.in(p.teamIds))))
+      .select('bundleVersionId', 'priority')
+      .orderBy((a) => a.priority.desc())
+      .prepared.all(),
+  ),
+)
+const publishedVersions = prepared(
+  db.prepare({ organizationId: text, versionIds: texts }, (p) =>
+    orm.BundleVersion.where((v) => and(v.organizationId.eq(p.organizationId), v.status.eq('published'), v.id.in(p.versionIds)))
+      .select('id', 'bundleId', 'manifest')
+      .include('bundle', (b) => b.select('slug'))
+      .prepared.all(),
+  ),
+)
+const liveConnectors = prepared(
+  db.prepare({ organizationId: text }, (p) =>
+    orm.McpServer.where((s) => and(s.organizationId.eq(p.organizationId), s.status.in(['enabled', 'disabled'])))
+      .select(...CONNECTOR_FIELDS)
+      .prepared.all(),
+  ),
+)
+const connectorsGranted = prepared(
+  db.prepare({ organizationId: text, teamIds: texts }, (p) =>
+    orm.McpServer.where((s) => and(s.organizationId.eq(p.organizationId), s.status.eq('enabled')))
+      .where((s) => s.access.some((a) => or(a.targetType.eq('all_members'), and(a.targetType.eq('team'), a.targetId.in(p.teamIds)))))
+      .select(...CONNECTOR_FIELDS)
+      .orderBy((s) => s.slug.asc())
+      .prepared.all(),
+  ),
+)
+
 /** ponytail: inline copy of member sync resolver — upgrade path: shared package. */
 async function loadMemberSyncState(organizationId: string, memberId: string) {
-  const member = await prisma.member.findUnique({ where: { id: memberId } })
-  if (!member || !member.active || member.organizationId !== organizationId) return null
+  const member = await orgMember(organizationId, memberId)
+  if (!member?.active) return null
 
-  const teamMemberships = await prisma.teamMember.findMany({
-    where: { userId: member.userId, team: { organizationId } },
-    select: { teamId: true },
-  })
-  const teamIds = teamMemberships.map((t) => t.teamId)
+  const teamIds = await teamIdsOfUser(organizationId, member.userId)
 
-  const assignments = await prisma.syncAssignment.findMany({
-    where: {
-      organizationId,
-      OR: [
-        { targetType: 'all_members' },
-        ...(teamIds.length > 0 ? [{ targetType: 'team' as const, targetId: { in: teamIds } }] : []),
-      ],
-    },
-    orderBy: { priority: 'desc' },
-  })
+  const assignments = await syncAssignments({ organizationId, teamIds })
 
   const versionIds = [...new Set(assignments.map((a) => a.bundleVersionId))]
-  const versions = await prisma.bundleVersion.findMany({
-    where: { id: { in: versionIds }, organizationId, status: 'published' },
-    include: { bundle: { select: { slug: true } } },
-  })
+  const versions = versionIds.length > 0 ? await publishedVersions({ organizationId, versionIds }) : []
 
   // connectorRef resolves to enabled connectors only (ADR-0022): a disabled one drops out at
   // once, and switches off inline servers with its slug too.
-  const rows = await prisma.mcpServer.findMany({ where: { organizationId, status: { in: ['enabled', 'disabled'] } } })
+  const rows = await liveConnectors({ organizationId })
   const connectors = new Map(rows.filter((r) => r.status === 'enabled').map((r) => [r.slug, connectorDefinition(r)]))
   const disabled = new Set(rows.filter((r) => r.status === 'disabled').map((r) => r.slug))
   const versionById = new Map(versions.map((v) => [v.id, v]))
   const bundles = assignments
     .map((a) => {
       const v = versionById.get(a.bundleVersionId)
-      if (!v) return null
+      if (!v?.bundle) return null
       return {
         bundleId: v.bundleId,
         slug: v.bundle.slug,
@@ -160,18 +180,7 @@ async function loadMemberSyncState(organizationId: string, memberId: string) {
 
 /** Enabled connectors granted to the Member directly: a Team of theirs, or every Member (ADR-0022 §2). */
 async function grantedConnectors(organizationId: string, teamIds: string[]): Promise<McpServer[]> {
-  const rows = await prisma.mcpServer.findMany({
-    where: {
-      organizationId,
-      status: 'enabled',
-      access: {
-        some: {
-          OR: [{ targetType: 'all_members' }, ...(teamIds.length > 0 ? [{ targetType: 'team' as const, targetId: { in: teamIds } }] : [])],
-        },
-      },
-    },
-    orderBy: { slug: 'asc' },
-  })
+  const rows = await connectorsGranted({ organizationId, teamIds })
   return rows.map((r) => connectorServer(connectorDefinition(r)))
 }
 
@@ -260,9 +269,6 @@ export function unionOrgServers(bundleServers: McpServer[], granted: McpServer[]
 }
 
 export async function resolveOrgSlug(organizationId: string): Promise<string | null> {
-  const org = await prisma.organization.findUnique({
-    where: { id: organizationId },
-    select: { slug: true },
-  })
+  const org = await orm.Organization.where({ id: organizationId }).select('slug').first()
   return org?.slug ?? null
 }

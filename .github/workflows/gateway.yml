@@ -40,9 +40,22 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: mcpe
+          POSTGRES_PASSWORD: mcpe
+          POSTGRES_DB: mcpe
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U mcpe"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     env:
-      # env.ts requires both at import; the tests never connect to Postgres.
-      DATABASE_URL: postgresql://unused:unused@localhost:5432/unused
+      DATABASE_URL: postgresql://mcpe:mcpe@localhost:5433/mcpe?schema=public
       DEVICE_JWT_SECRET: ci-device-secret-0000000000000000
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -54,7 +67,8 @@ jobs:
           cache: npm
       - run: npm i -g npm@12.2.0
       - run: npm ci
-      - run: npm -w @checkrail-ai/api run db:generate
+      - run: npm -w @checkrail-ai/api run db:deploy
+      - run: npm -w @checkrail-ai/gateway run db:generate
       - run: npm -w @checkrail-ai/gateway test
       - run: npm -w @checkrail-ai/connector-host test
       - run: npm -w @checkrail-ai/credential-broker test

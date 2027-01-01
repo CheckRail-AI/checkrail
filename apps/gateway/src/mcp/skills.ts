@@ -1,8 +1,9 @@
 import { SKILL_PACKS_SERVER_ID } from '@checkrail-ai/manifest-schema'
 import { SkillsExtension, type Skill, type SkillReadResult } from '@modelcontextprotocol/server/ext/skills'
 import type { McpServer } from '@modelcontextprotocol/server'
+import { and, or } from '@prisma/orm-postgres/orm-client'
 import { z } from 'zod'
-import { prisma } from '../db.js'
+import { orm } from '../db.js'
 import { env } from '../env.js'
 import type { InvocationEventInput } from '../events/emit.js'
 
@@ -51,24 +52,25 @@ export function pickPackVersions(refs: SkillPackRef[], packs: { id: string; slug
  * narrow by slug, which is in the address, if large catalogs show up in latency.
  */
 export async function loadAssignedSkills(organizationId: string, refs: SkillPackRef[]): Promise<AssignedSkill[] | null> {
-  const settings = await prisma.organizationSettings.findUnique({ where: { organizationId }, select: { skillsOverMcpEnabled: true } })
+  const settings = await orm.OrganizationSettings.where({ organizationId }).select('skillsOverMcpEnabled').first()
   if (!settings?.skillsOverMcpEnabled) return null
   if (refs.length === 0) return []
   const names = refs.map((r) => r.skillPackId)
-  const packs = await prisma.skillPack.findMany({
-    where: { organizationId, OR: [{ id: { in: names } }, { slug: { in: names } }] },
-    select: { id: true, slug: true },
-  })
+  const packs = await orm.SkillPack.where({ organizationId })
+    .where((p) => or(p.id.in(names), p.slug.in(names)))
+    .select('id', 'slug')
+    .all()
   const wanted = pickPackVersions(refs, packs)
   if (wanted.length === 0) return []
-  const versions = await prisma.skillPackVersion.findMany({
-    where: { status: 'published', OR: wanted },
-    select: { id: true, version: true, skillManifest: true, skillPack: { select: { slug: true } } },
-    orderBy: { skillPack: { slug: 'asc' } },
-  })
+  const versions = await orm.SkillPackVersion.where({ status: 'published' })
+    .where((v) => or(...wanted.map((w) => and(v.skillPackId.eq(w.skillPackId), v.version.eq(w.version)))))
+    .select('id', 'version', 'skillManifest')
+    .include('skillPack', (p) => p.select('slug'))
+    .orderBy((v) => v.skillPack.slug.asc())
+    .all()
   return versions.flatMap((v) => {
-    const manifest = v.skillManifest as { skill?: Skill } | null
-    return manifest?.skill ? [{ versionId: v.id, slug: v.skillPack.slug, version: v.version, skill: manifest.skill }] : []
+    const manifest = v.skillManifest as unknown as { skill?: Skill } | null
+    return manifest?.skill && v.skillPack ? [{ versionId: v.id, slug: v.skillPack.slug, version: v.version, skill: manifest.skill }] : []
   })
 }
 

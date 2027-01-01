@@ -1,9 +1,8 @@
-import type { OrganizationCommercial } from '../../../api/src/generated/client.js'
-import { prisma } from '../db.js'
+import { orm, type OrganizationCommercial } from '../db.js'
 
 /**
  * ponytail: mirrors serviceBlocked in apps/api/src/lib/commercial.ts (ADR-0028); the gateway
- * image ships only the API's generated client, not its lib. test/plan-access.test.ts fails if
+ * image does not ship the API's lib. test/plan-access.test.ts fails if
  * the two disagree.
  */
 export function serviceBlocked(c: OrganizationCommercial, activeSeats: number, now = new Date()): boolean {
@@ -26,8 +25,9 @@ export interface PlanAccessDeps {
 
 /** Exported so tests can stand in for the database. */
 export const planAccessDeps: PlanAccessDeps = {
-  loadCommercial: (organizationId) => prisma.organizationCommercial.findUnique({ where: { organizationId } }),
-  countActiveSeats: (organizationId) => prisma.member.count({ where: { organizationId, active: true } }),
+  loadCommercial: (organizationId) => orm.OrganizationCommercial.where({ organizationId }).first(),
+  countActiveSeats: async (organizationId) =>
+    (await orm.Member.where({ organizationId, active: true }).aggregate((a) => ({ seats: a.count() }))).seats,
 }
 
 /** Why the gateway must not serve this org, or null (ADR-0028; suspension per ADR-0010). The API
