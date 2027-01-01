@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0](https://github.com/CheckRail-AI/checkrail/compare/v0.3.1...v0.4.0) (2027-01-01)
+
+
+### Added
+
+* **gateway:** query the database with Prisma 8 ([#80](https://github.com/CheckRail-AI/checkrail/issues/80)) ([41a723d](https://github.com/CheckRail-AI/checkrail/commit/41a723da77cf7108fc4d4db0c0b4eec168445cbd))
+
 ## [0.3.1](https://github.com/CheckRail-AI/checkrail/compare/v0.3.0...v0.3.1) (2026-12-31)
 
 
