@@ -9,7 +9,8 @@ import { fileURLToPath } from 'node:url'
 // idle keep-alive connection open (Traefik keeps those), instead of being killed
 // with requests in flight.
 test('SIGTERM: exits 0 promptly with an idle keep-alive connection open', async (t) => {
-  const port = 40000 + Math.floor(Math.random() * 20000)
+  // Below 32768, where Linux starts handing out ports to other tests' connections.
+  const port = 20000 + Math.floor(Math.random() * 12000)
   const child = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
     cwd: fileURLToPath(new URL('..', import.meta.url)),
     env: { ...process.env, PORT: String(port), CONNECTOR_HOST_URL: '', CONNECTOR_HOST_SECRET: '' },
